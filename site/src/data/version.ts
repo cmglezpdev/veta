@@ -8,8 +8,6 @@ declare const semverBrand: unique symbol;
 /** A string that passed `parseVersion`. */
 export type Version = string & { readonly [semverBrand]: true };
 
-export type Channel = "beta" | "stable";
-
 /** The registry's `latest` dist-tag document. It sends `access-control-allow-origin: *`. */
 export const npmLatestUrl = "https://registry.npmjs.org/@cmglezpdev%2Fveta/latest";
 
@@ -25,8 +23,9 @@ export function versionOf(json: unknown): Version | undefined {
   return typeof json === "object" && json !== null && "version" in json ? parseVersion(json.version) : undefined;
 }
 
-export function channel(v: Version): Channel {
-  return v.startsWith("0.") ? "beta" : "stable";
+/** Pre-1.0 releases are beta. The page shows its beta labels only then. */
+export function isBeta(v: Version): boolean {
+  return v.startsWith("0.");
 }
 
 /** release-please tags each CLI release `veta-v<version>`. */

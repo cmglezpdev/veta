@@ -82,6 +82,11 @@
 }
 
 @layer base {
+  /* Beta labels disappear at 1.0; `scripts/version.ts` flips the attribute from npm's latest. */
+  :root[data-stable] [data-beta] {
+    display: none;
+  }
+
   :root {
     /* One terminal line. Panes, paragraphs and lists step in multiples of it. */
     --lh: 20px;

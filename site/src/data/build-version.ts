@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { channel, npmLatestUrl, releaseUrl, versionOf, type Version } from "./version";
+import { isBeta, npmLatestUrl, releaseUrl, versionOf, type Version } from "./version";
 
 /**
  * The version the static HTML shows before (or without) JavaScript. It comes
@@ -26,4 +26,4 @@ async function readBuildVersion(): Promise<Version> {
 const version = await readBuildVersion();
 
 /** What the static HTML renders; `scripts/version.ts` may replace each after load. */
-export const build = { version, channel: channel(version), releaseUrl: releaseUrl(version) } as const;
+export const build = { version, beta: isBeta(version), releaseUrl: releaseUrl(version) } as const;

@@ -8,7 +8,7 @@ interface Props {
 
 const { text } = Astro.props;
 const parts = typeof text === "string" ? [text] : text;
-const liveAttribute = { version: { "data-version": "" }, channel: { "data-channel": "" } } as const;
+const liveAttribute = { version: { "data-version": "" }, beta: { "data-beta": "" } } as const;
 ---
 
 {

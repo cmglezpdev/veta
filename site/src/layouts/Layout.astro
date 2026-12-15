@@ -3,6 +3,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "../styles/global.css";
 import { meta } from "../data/meta";
 import { site } from "../data/site";
+import { build } from "../data/build-version";
 
 const url = new URL(Astro.url.pathname, Astro.site).href;
 const image = new URL(meta.image.path, Astro.site).href;
@@ -23,7 +24,7 @@ const jsonLd = {
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-stable={!build.beta || undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

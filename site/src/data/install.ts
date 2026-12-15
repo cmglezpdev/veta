@@ -26,10 +26,10 @@ export const requirements: readonly Definition[] = [
   {
     term: "status",
     detail: [
-      live("channel", build.channel, "warn"),
-      " ",
+      live("beta", "beta ", "warn"),
       live("version", build.version),
-      ". Expect rough edges, report them on GitHub.",
+      ".",
+      live("beta", " Expect rough edges, report them on GitHub."),
     ],
   },
 ];

@@ -20,8 +20,11 @@ export type Tone =
   | "strong" // white
   | "error"; // red
 
-/** Text `scripts/version.ts` refreshes from npm after load. Rendered as `data-version` / `data-channel`. */
-export type Live = "version" | "channel";
+/**
+ * Spans `scripts/version.ts` updates from npm after load: `version` text is
+ * replaced, `beta` text is hidden once the CLI reaches 1.0.
+ */
+export type Live = "version" | "beta";
 
 export interface Span {
   readonly text: string;
