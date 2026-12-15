@@ -1,0 +1,169 @@
+---
+import { hero, howItWorks } from "../../data/about";
+import { build } from "../../data/build-version";
+import { installCommand, site } from "../../data/site";
+import { describeStatus, videoRows } from "../../data/videos";
+import CopyButton from "../CopyButton.astro";
+import Pane from "../Pane.astro";
+import Rich from "../Rich.astro";
+import RichLines from "../RichLines.astro";
+import Section from "../Section.astro";
+import Tilde from "../Tilde.astro";
+import Vein from "../Vein.astro";
+import { toneClass } from "../tone";
+
+const first = videoRows[0]!.video;
+const listColumns = "grid-cols-[2ch_minmax(0,1fr)_11ch_minmax(0,24ch)] gap-x-[1.5ch] px-[1ch]";
+---
+
+<Section id="about" header={false}>
+  <div class="grid gap-x-[2ch] gap-y-[26px] lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+    <Pane index="1" title={site.name} subtitle="about" focused>
+      <div class="flex items-stretch gap-[2ch]">
+        <div class="min-w-0 flex-1">
+          <div class="mt-1.5 mb-2.5 flex flex-wrap items-end gap-[2ch]">
+            <h1
+              class="text-[104px] leading-[100px] font-light tracking-[-0.02em] text-white text-shadow-glow max-md:text-[72px] max-md:leading-[72px]"
+            >
+              {site.name}
+            </h1>
+            <span class="mb-3.5 inline-block bg-yellow px-[1ch] font-bold text-bg uppercase">
+              <span data-beta>beta </span><span data-version>{build.version}</span>
+            </span>
+          </div>
+          <p class="mb-(--lh) text-cyan2">{hero.tagline}</p>
+          <p
+            class="mb-(--lh) max-w-[58ch] text-[16px] leading-6 text-white max-md:text-[15px] max-md:leading-[22px]"
+          >
+            {hero.lead}
+          </p>
+          <div class="mb-3 flex max-w-[58ch] items-center rounded-md border border-cyan">
+            <code class="min-w-0 flex-1 overflow-x-auto px-[2ch] py-2 whitespace-nowrap text-white scrollbar-none"
+              ><span class="text-dim select-none">$ </span>{installCommand}</code
+            >
+            <CopyButton text={installCommand} shortcut />
+          </div>
+          <div class="text-dim">
+            {
+              hero.facts.map((fact, i) => (
+                <>
+                  {i > 0 && <span class="text-fg"> · </span>}
+                  {fact}
+                </>
+              ))
+            }
+          </div>
+        </div>
+        <Vein />
+      </div>
+    </Pane>
+
+    <Pane index="2" title="how it works">
+      <p class="mb-(--lh) text-dim"><Rich text={howItWorks.intro} /></p>
+      <div>
+        {
+          howItWorks.steps.map((step) => (
+            <div class="mb-1.5 grid grid-cols-[3ch_11ch_minmax(0,1fr)] max-md:grid-cols-[3ch_minmax(0,1fr)]">
+              <span class="text-cyan">{step.n}</span>
+              <span class="font-bold text-white">{step.name}</span>
+              <span class="max-md:col-start-2">
+                <Rich text={step.detail} />
+              </span>
+            </div>
+          ))
+        }
+      </div>
+      <p class="mt-3.5 text-dim"><Rich text={howItWorks.outro} /></p>
+    </Pane>
+  </div>
+
+  <div class="mt-[26px] grid gap-x-[2ch] gap-y-[26px] lg:grid-cols-2">
+    <Pane
+      index="3"
+      title="Videos"
+      subtitle="veta list"
+      foot={`1 of ${videoRows.length}`}
+      class="flex h-[340px] flex-col max-md:h-auto"
+      data-videos-pane
+    >
+      <div class:list={["mb-1.5 grid border-b border-line pb-1 text-dim max-md:hidden", listColumns]} aria-hidden="true">
+        <span></span><span>name</span><span>updated</span><span>status</span>
+      </div>
+      <div
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label="Stored extractions"
+        class="min-h-0 flex-1 overflow-auto scrollbar-thin max-md:max-h-[380px]"
+        data-videos
+      >
+        {
+          videoRows.map(({ video, nested }, i) => {
+            const status = describeStatus(video.status);
+            return (
+              <button
+                type="button"
+                role="tab"
+                id={`video-tab-${i}`}
+                aria-controls={`video-panel-${i}`}
+                aria-selected={i === 0 ? "true" : "false"}
+                tabindex={i === 0 ? 0 : -1}
+                data-subtitle={video.preview.file}
+                data-foot={video.preview.foot}
+                class:list={[
+                  "group/row grid w-full text-left leading-6 hover:bg-row-hover aria-selected:bg-cyan aria-selected:text-bg",
+                  "max-md:grid-cols-[2ch_minmax(0,1fr)] max-md:py-1 max-md:leading-5",
+                  listColumns,
+                ]}
+              >
+                <span class:list={[toneClass[status.tone], "group-aria-selected/row:text-bg"]}>{status.glyph}</span>
+                <span class:list={["truncate", nested && "pl-[2ch] text-dim group-aria-selected/row:text-bg"]}>
+                  {nested && "└ "}
+                  {video.name}
+                </span>
+                <span class="whitespace-nowrap text-dim group-aria-selected/row:text-bg max-md:hidden">
+                  {video.updated}
+                </span>
+                <span
+                  class:list={[
+                    toneClass[status.tone],
+                    "truncate group-aria-selected/row:text-bg max-md:col-start-2 max-md:text-[12px] max-md:text-dim max-md:group-aria-selected/row:text-bg",
+                  ]}
+                >
+                  {status.text}
+                </span>
+              </button>
+            );
+          })
+        }
+      </div>
+      <div class="mt-3.5 border-t border-dashed border-line pt-2.5 text-dim">
+        <kbd class="text-cyan">j</kbd>/<kbd class="text-cyan">k</kbd> or click to select. Data lives in{" "}
+        <span class="text-cyan2">~/.veta</span>.
+      </div>
+    </Pane>
+
+    <Pane
+      index="4"
+      title="Preview"
+      subtitle={first.preview.file}
+      foot={first.preview.foot}
+      class="flex h-[340px] flex-col max-md:h-auto"
+      data-preview-pane
+    >
+      <div class="min-h-0 flex-1 overflow-auto scrollbar-thin max-md:max-h-[380px]">
+        {
+          videoRows.map(({ video }, i) => (
+            <div role="tabpanel" id={`video-panel-${i}`} aria-labelledby={`video-tab-${i}`} hidden={i !== 0}>
+              <RichLines lines={video.preview.lines} wrap="words" />
+              <Tilde />
+            </div>
+          ))
+        }
+      </div>
+    </Pane>
+  </div>
+</Section>
+
+<script>
+  import "../../scripts/videos";
+</script>

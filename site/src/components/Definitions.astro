@@ -1,0 +1,23 @@
+---
+import type { Definition } from "../data/rich";
+import Rich from "./Rich.astro";
+
+interface Props {
+  items: readonly Definition[];
+}
+
+const { items } = Astro.props;
+---
+
+<dl class="my-[1em] grid grid-cols-[max-content_minmax(0,1fr)] gap-x-[2ch] gap-y-1.5">
+  {
+    items.map((item) => (
+      <>
+        <dt class="whitespace-pre text-cyan">{item.term}</dt>
+        <dd>
+          <Rich text={item.detail} />
+        </dd>
+      </>
+    ))
+  }
+</dl>

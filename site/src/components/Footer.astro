@@ -1,0 +1,15 @@
+---
+import { build } from "../data/build-version";
+import { site } from "../data/site";
+---
+
+<footer class="flex flex-wrap gap-x-[3ch] gap-y-1.5 border-t border-line px-[2ch] pt-3.5 pb-[18px] text-dim">
+  <span class="font-bold text-cyan">{site.name}</span>
+  <a href={site.githubUrl} class="text-fg">{site.githubUrl.replace(/^https:\/\//, "")}</a>
+  <a href={site.npmUrl} class="text-fg">npm {site.npmPackage}</a>
+  <span>{site.license} license</span>
+  <a href={build.releaseUrl} class="text-dim" data-release-link
+    ><span data-beta>beta </span><span data-version>{build.version}</span></a
+  >
+  <span>{site.name}: {site.meaning}</span>
+</footer>

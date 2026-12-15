@@ -1,0 +1,23 @@
+---
+import type { Rich as RichLine } from "../data/rich";
+import Rich from "./Rich.astro";
+
+interface Props {
+  lines: readonly RichLine[];
+  /** How long lines behave: kept (terminal), wrapped at words, or wrapped anywhere. */
+  wrap?: "none" | "words" | "anywhere";
+  class?: string;
+}
+
+const wrapClass = {
+  none: "*:whitespace-pre",
+  words: "*:whitespace-pre-wrap *:break-words",
+  anywhere: "*:whitespace-pre-wrap *:break-all",
+} as const;
+
+const { lines, wrap = "none", class: className } = Astro.props;
+---
+
+<div class:list={[wrapClass[wrap], className]}>
+  {lines.map((line) => <div class="min-h-(--lh)"><Rich text={line} /></div>)}
+</div>

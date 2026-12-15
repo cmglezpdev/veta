@@ -1,0 +1,55 @@
+---
+import { commands } from "../../data/commands";
+import { installLines, requirements } from "../../data/install";
+import CopyButton from "../CopyButton.astro";
+import Definitions from "../Definitions.astro";
+import Pane from "../Pane.astro";
+import Section from "../Section.astro";
+
+/** Split `veta <url> --force` so the `<url>` placeholder can be dimmed. */
+const usageParts = (usage: string) => usage.split(/(<[^>]+>)/).filter(Boolean);
+const rows = Math.ceil(commands.length / 2);
+---
+
+<Section id="install">
+  <div class="grid gap-x-[2ch] gap-y-[26px] md:grid-cols-2">
+    <Pane index="1" title="Install">
+      {
+        installLines.map((line) => (
+          <div class="mb-2.5 flex items-center gap-[1ch] border border-line">
+            <span class="pl-[1.5ch] text-dim">{line.marker}</span>
+            <code class="min-w-0 flex-1 overflow-x-auto px-[1.5ch] py-1.5 whitespace-nowrap text-white scrollbar-none">
+              {line.command}
+              {line.comment && <span class="text-dim">{` ${line.comment}`}</span>}
+            </code>
+            <CopyButton text={line.command} />
+          </div>
+        ))
+      }
+    </Pane>
+
+    <Pane index="2" title="Requirements">
+      <Definitions items={requirements} />
+    </Pane>
+
+    <Pane index="3" title="Commands" subtitle="veta --help" foot={`${commands.length} commands`} class="md:col-span-2">
+      <div
+        class="grid gap-x-[4ch] lg:grid-flow-col lg:grid-cols-2 lg:grid-rows-[repeat(var(--rows),auto)]"
+        style={`--rows: ${rows}`}
+      >
+        {
+          commands.map((command) => (
+            <div class="grid grid-cols-[minmax(0,32ch)_minmax(0,1fr)] gap-x-[2ch] border-b border-dotted border-line px-[1ch] py-[5px] max-md:grid-cols-1 max-md:gap-0.5">
+              <code class="truncate text-cyan2">
+                {usageParts(command.usage).map((part) =>
+                  part.startsWith("<") ? <span class="text-dim">{part}</span> : part,
+                )}
+              </code>
+              <span>{command.description}</span>
+            </div>
+          ))
+        }
+      </div>
+    </Pane>
+  </div>
+</Section>

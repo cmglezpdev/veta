@@ -10,3 +10,7 @@ out/
 
 .pnpm-store/
 out/
+
+# site/ (Astro landing page)
+.astro/
+site/shots/

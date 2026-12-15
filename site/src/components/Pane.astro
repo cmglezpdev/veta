@@ -1,0 +1,53 @@
+---
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"div"> {
+  /** The number in the title's left corner. */
+  index: string | number;
+  title: string;
+  /** Dimmed text after the title, introduced by `─`. */
+  subtitle?: string;
+  /** Label in the bottom-right corner of the border. */
+  foot?: string;
+  /** Draw the focused (cyan, double) border from the start. */
+  focused?: boolean;
+}
+
+const { index, title, subtitle, foot, focused = false, class: className, ...rest } = Astro.props;
+---
+
+<div
+  class:list={[
+    "group/pane relative min-w-0 border border-line2 px-[2ch] pt-5 pb-[18px] transition-colors duration-100",
+    "hover:border-cyan hover:pane-ring data-focused:border-cyan data-focused:pane-ring",
+    "max-md:px-[1.5ch] max-md:pt-[18px] max-md:pb-4",
+    className,
+  ]}
+  data-pane
+  data-focused={focused ? "" : undefined}
+  {...rest}
+>
+  <h3
+    class="absolute -top-[11px] left-[1ch] max-w-[calc(100%-2ch)] overflow-hidden bg-bg px-[1ch] text-ellipsis whitespace-nowrap text-fg group-hover/pane:text-white group-data-focused/pane:text-white"
+  >
+    <span
+      class="text-cyan group-hover/pane:bg-cyan group-hover/pane:px-[.5ch] group-hover/pane:text-bg group-data-focused/pane:bg-cyan group-data-focused/pane:px-[.5ch] group-data-focused/pane:text-bg"
+      >{index}</span
+    >{" "}{title}{subtitle && <> <span class="text-dim" data-pane-subtitle>─ {subtitle}</span></>}
+  </h3>
+  {
+    foot && (
+      <span
+        class="absolute right-[1ch] -bottom-[11px] bg-bg px-[1ch] whitespace-nowrap text-dim"
+        data-pane-foot
+      >
+        {foot}
+      </span>
+    )
+  }
+  <slot />
+</div>
+
+<script>
+  import "../scripts/panes";
+</script>

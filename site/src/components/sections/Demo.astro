@@ -1,0 +1,61 @@
+---
+import { demos, streams } from "../../data/demos";
+import Definitions from "../Definitions.astro";
+import Pane from "../Pane.astro";
+import Section from "../Section.astro";
+import Terminal from "../Terminal.astro";
+
+const tabClass = "border border-line px-[1ch] hover:border-line2 hover:text-white";
+---
+
+<Section id="demo">
+  <div class="grid gap-x-[2ch] gap-y-[26px] lg:grid-cols-[minmax(0,8fr)_minmax(0,4fr)]">
+    <Pane index="1" title="Terminal" subtitle="zsh" foot="real output, TTY">
+      <div class="mb-3 flex flex-wrap gap-[1ch]">
+        <div role="tablist" aria-label="Demo sessions" class="flex flex-wrap gap-[1ch]" data-demo-tabs>
+          {
+            demos.map((demo, i) => (
+              <button
+                type="button"
+                role="tab"
+                id={`demo-tab-${demo.id}`}
+                aria-controls={`demo-panel-${demo.id}`}
+                aria-selected={i === 0 ? "true" : "false"}
+                tabindex={i === 0 ? 0 : -1}
+                class:list={[
+                  tabClass,
+                  "text-dim aria-selected:border-cyan aria-selected:bg-cyan aria-selected:font-bold aria-selected:text-bg",
+                ]}
+              >
+                {demo.title}
+              </button>
+            ))
+          }
+        </div>
+        <button type="button" class:list={[tabClass, "ml-auto text-cyan"]} data-replay>[r] replay</button>
+      </div>
+      {
+        demos.map((demo, i) => (
+          <Terminal
+            lines={demo.lines}
+            prompt
+            role="tabpanel"
+            id={`demo-panel-${demo.id}`}
+            aria-labelledby={`demo-tab-${demo.id}`}
+            hidden={i !== 0}
+            class="min-h-[300px]"
+            data-demo-panel
+          />
+        ))
+      }
+    </Pane>
+
+    <Pane index="2" title="Streams">
+      <Definitions items={streams} />
+    </Pane>
+  </div>
+</Section>
+
+<script>
+  import "../../scripts/demo-player";
+</script>
