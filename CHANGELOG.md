@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/cmglezpdev/veta/compare/veta-v0.12.0...veta-v0.12.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* address security and code review findings ([#52](https://github.com/cmglezpdev/veta/issues/52)) ([df943e7](https://github.com/cmglezpdev/veta/commit/df943e77d8613051ed8cd30612f18c8b87b1a8b8))
+
 ## [0.12.0](https://github.com/cmglezpdev/veta/compare/veta-v0.11.0...veta-v0.12.0) (2026-08-25)
 
 
