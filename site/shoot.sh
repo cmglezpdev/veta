@@ -12,10 +12,20 @@ URL="http://localhost:$PORT/"
 FLAGS="--headless=new --hide-scrollbars --force-prefers-reduced-motion --virtual-time-budget=4000"
 
 pnpm build >/dev/null 2>&1
+if curl -s --max-time 1 "$URL" >/dev/null; then
+  echo "shoot.sh: port $PORT is already in use; set PORT to a free one" >&2
+  exit 1
+fi
 python3 -m http.server "$PORT" -d dist >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
-until curl -sf "$URL" >/dev/null; do sleep 0.2; done
+tries=0
+until curl -sf --max-time 1 "$URL" >/dev/null; do
+  kill -0 "$SERVER" 2>/dev/null || { echo "shoot.sh: the server on port $PORT exited" >&2; exit 1; }
+  tries=$((tries + 1))
+  [ "$tries" -lt 50 ] || { echo "shoot.sh: the server on port $PORT was not ready after 10s" >&2; exit 1; }
+  sleep 0.2
+done
 
 mkdir -p shots
 "$C" $FLAGS --window-size=1440,5200 --screenshot="shots/site-desktop.png" "$URL" 2>/dev/null

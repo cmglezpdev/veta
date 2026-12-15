@@ -11,10 +11,20 @@ URL="http://localhost:$PORT"
 FLAGS="--headless=new --hide-scrollbars --virtual-time-budget=3000"
 TMP="$(mktemp -d)"
 
+if curl -s --max-time 1 "$URL" >/dev/null; then
+  echo "og.sh: port $PORT is already in use; set PORT to a free one" >&2
+  exit 1
+fi
 python3 -m http.server "$PORT" >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true; rm -rf "$TMP"' EXIT
-until curl -sf "$URL/og/card.html" >/dev/null; do sleep 0.2; done
+tries=0
+until curl -sf --max-time 1 "$URL/og/card.html" >/dev/null; do
+  kill -0 "$SERVER" 2>/dev/null || { echo "og.sh: the server on port $PORT exited" >&2; exit 1; }
+  tries=$((tries + 1))
+  [ "$tries" -lt 50 ] || { echo "og.sh: the server on port $PORT was not ready after 10s" >&2; exit 1; }
+  sleep 0.2
+done
 
 "$C" $FLAGS --window-size=1200,630 --screenshot="public/og.png" "$URL/og/card.html" 2>/dev/null
 

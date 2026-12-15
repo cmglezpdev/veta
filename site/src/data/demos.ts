@@ -86,7 +86,10 @@ export const demos: readonly Demo[] = [
 
 /** The "Streams" pane beside the demo terminal. */
 export const streams: readonly Definition[] = [
-  { term: "stdout", detail: ["One line: the path to ", t.code("transcript.md"), ". Pipe it anywhere."] },
+  {
+    term: "stdout",
+    detail: ["One line: the path to ", t.code("transcript.md"), ", or to ", t.code("prompt.md"), " for a playlist. Pipe it anywhere."],
+  },
   { term: "stderr", detail: ["Spinners, titles and prompts. They never pollute a pipe."] },
   { term: "re-run", detail: ["A finished extraction answers from disk, no network."] },
   { term: "resume", detail: ["An interrupted one picks up at the first unfinished step."] },

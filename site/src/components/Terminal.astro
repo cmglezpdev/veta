@@ -9,10 +9,24 @@ interface Props extends HTMLAttributes<"div"> {
   prompt?: boolean;
 }
 
-const { lines, prompt = false, class: className, ...rest } = Astro.props;
+const {
+  lines,
+  prompt = false,
+  class: className,
+  // A scrollable region needs a tab stop, or keyboard users can't reach clipped lines.
+  tabindex = 0,
+  role = "region",
+  "aria-labelledby": labelledBy,
+  "aria-label": label = labelledBy ? undefined : "Terminal output",
+  ...rest
+} = Astro.props;
 ---
 
 <div
+  tabindex={tabindex}
+  role={role}
+  aria-label={label}
+  aria-labelledby={labelledBy}
   class:list={[
     "overflow-auto border border-line bg-term px-[2ch] py-3 scrollbar-thin *:whitespace-pre max-md:px-[1.5ch] max-md:py-2.5",
     className,
