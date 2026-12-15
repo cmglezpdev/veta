@@ -1,0 +1,24 @@
+---
+import type { Rich } from "../data/rich";
+import { toneClass } from "./tone";
+
+interface Props {
+  text: Rich | string;
+}
+
+const { text } = Astro.props;
+const parts = typeof text === "string" ? [text] : text;
+const liveAttribute = { version: { "data-version": "" }, channel: { "data-channel": "" } } as const;
+---
+
+{
+  parts.map((part) =>
+    typeof part === "string" ? (
+      part
+    ) : (
+      <span class={part.tone && toneClass[part.tone]} {...(part.live ? liveAttribute[part.live] : {})}>
+        {part.text}
+      </span>
+    ),
+  )
+}

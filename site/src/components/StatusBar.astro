@@ -1,0 +1,44 @@
+---
+import { keymap, type KeyBinding } from "../data/keymap";
+import { sections } from "../data/sections";
+
+const hints = (keymap as readonly KeyBinding[]).filter((b) => b.bar);
+---
+
+<div
+  class="fixed inset-x-0 bottom-0 z-20 flex h-[calc(var(--lh)+8px)] items-center overflow-hidden border-t border-line bg-bar whitespace-nowrap"
+>
+  <span class="bg-cyan px-[1ch] py-1 font-bold text-bg">NORMAL</span>
+  <span class="min-w-0 flex-1 overflow-hidden px-[1ch] text-ellipsis">
+    <span data-hints>
+      {
+        hints.map((b) => (
+          <button
+            type="button"
+            class:list={["mr-[2ch] hover:text-white", b.bar === "desktop" && "max-md:hidden"]}
+            data-action={b.action}
+          >
+            <kbd class="text-cyan">{b.key}</kbd>{" "}
+            {b.mobileLabel ? (
+              <>
+                <span class="max-md:hidden">{b.label}</span>
+                <span class="md:hidden">{b.mobileLabel}</span>
+              </>
+            ) : (
+              b.label
+            )}
+          </button>
+        ))
+      }
+    </span>
+    <span class="text-green" role="status" data-flash></span>
+  </span>
+  <span class="border-l border-line px-[1ch] text-dim max-md:hidden" data-current-section>{sections[0].label}</span>
+  <span class="bg-clock px-[1ch] py-1 text-cyan2" data-clock>00:00:00</span>
+</div>
+
+<script>
+  import "../scripts/keys";
+  import "../scripts/clock";
+  import "../scripts/scroll-spy";
+</script>

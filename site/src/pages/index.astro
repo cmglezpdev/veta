@@ -1,0 +1,39 @@
+---
+import Footer from "../components/Footer.astro";
+import HelpDialog from "../components/HelpDialog.astro";
+import MenuBar from "../components/MenuBar.astro";
+import StatusBar from "../components/StatusBar.astro";
+import About from "../components/sections/About.astro";
+import Agents from "../components/sections/Agents.astro";
+import Demo from "../components/sections/Demo.astro";
+import Install from "../components/sections/Install.astro";
+import Output from "../components/sections/Output.astro";
+import Playlists from "../components/sections/Playlists.astro";
+import { sections, type SectionId } from "../data/sections";
+import Layout from "../layouts/Layout.astro";
+
+/** Sections render in registry order (data/sections.ts). */
+const sectionComponents: Record<SectionId, typeof About> = {
+  about: About,
+  demo: Demo,
+  output: Output,
+  agents: Agents,
+  playlists: Playlists,
+  install: Install,
+};
+---
+
+<Layout>
+  <MenuBar />
+  <main class="px-[2ch] pt-[22px] pb-3 max-md:px-[1ch] max-md:pt-5 max-md:pb-2.5">
+    {
+      sections.map(({ id }) => {
+        const Component = sectionComponents[id];
+        return <Component />;
+      })
+    }
+  </main>
+  <Footer />
+  <StatusBar />
+  <HelpDialog />
+</Layout>

@@ -1,0 +1,39 @@
+---
+import { sections } from "../data/sections";
+import { build } from "../data/build-version";
+import { site } from "../data/site";
+---
+
+<header
+  class="sticky top-0 z-20 flex h-9 items-center gap-[1ch] border-b border-line bg-bar px-[1ch] whitespace-nowrap"
+>
+  <span class="font-bold text-white">
+    {site.name} <span class="font-normal text-yellow max-md:hidden"
+      ><span data-version>{build.version}</span>-<span data-channel>{build.channel}</span></span
+    >
+  </span>
+  <span class="text-line2 max-md:hidden" aria-hidden="true">│</span>
+  <nav class="flex min-w-0 flex-1 overflow-x-auto scrollbar-none" aria-label="Sections" data-menu>
+    {
+      sections.map((s, i) => (
+        <a
+          href={`#${s.id}`}
+          class="group/link flex-none px-[1ch] py-0.5 text-fg hover:bg-menu-hover hover:no-underline aria-[current=location]:bg-cyan aria-[current=location]:text-bg"
+          aria-current={i === 0 ? "location" : undefined}
+        >
+          <b class="font-normal text-cyan group-aria-[current=location]/link:font-bold group-aria-[current=location]/link:text-bg">
+            [{s.key}]
+          </b>
+          {s.label}
+        </a>
+      ))
+    }
+  </nav>
+  <span class="text-dim max-md:hidden">
+    <a href={site.githubUrl} class="text-dim hover:text-cyan2">github</a>{" "}
+    <span class="text-line2" aria-hidden="true">│</span>{" "}
+    <a href={site.npmUrl} class="text-dim hover:text-cyan2">npm</a>{" "}
+    <span class="text-line2" aria-hidden="true">│</span>{" "}
+    {site.license}
+  </span>
+</header>

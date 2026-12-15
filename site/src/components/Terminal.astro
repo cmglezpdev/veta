@@ -1,0 +1,42 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import type { DemoLine } from "../data/demos";
+import Rich from "./Rich.astro";
+
+interface Props extends HTMLAttributes<"div"> {
+  lines: readonly DemoLine[];
+  /** End with an idle `$` prompt and a blinking cursor. */
+  prompt?: boolean;
+}
+
+const { lines, prompt = false, class: className, ...rest } = Astro.props;
+---
+
+<div
+  class:list={[
+    "overflow-auto border border-line bg-term px-[2ch] py-3 scrollbar-thin *:whitespace-pre max-md:px-[1.5ch] max-md:py-2.5",
+    className,
+  ]}
+  {...rest}
+>
+  {/* Each line is white-space: pre, so keep a line's markup on one line. */}
+  {
+    lines.map((line) => {
+      switch (line.kind) {
+        case "cmd":
+          return <div data-line="cmd"><span class="text-green">$</span> <span class="text-white" data-cmd={line.text}>{line.text}</span></div>;
+        case "step":
+          return <div data-line="step"><span class="text-green data-spinning:text-cyan" data-glyph="✓">✓</span> {line.label}</div>;
+        case "out":
+          return <div data-line="out"><Rich text={line.text} /></div>;
+        case "pause":
+          return <div data-line="pause" data-ms={line.ms} hidden />;
+      }
+    })
+  }
+  {
+    prompt && (
+      <div data-line="prompt"><span class="text-green">$</span> <span class="inline-block w-[1ch] animate-blink bg-cyan motion-reduce:animate-none" data-cursor>&nbsp;</span></div>
+    )
+  }
+</div>

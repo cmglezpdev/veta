@@ -1,0 +1,17 @@
+---
+import { keymap, type KeyBinding } from "../data/keymap";
+import Definitions from "./Definitions.astro";
+import Pane from "./Pane.astro";
+
+const rows = (keymap as readonly KeyBinding[]).flatMap((b) => (b.help ? [{ term: b.help.key, detail: [b.help.text] }] : []));
+---
+
+<dialog
+  class="m-auto w-[min(64ch,calc(100%-4ch))] max-w-none overflow-visible bg-transparent p-0 text-fg shadow-[0_20px_60px_#000] backdrop:bg-[rgb(5_9_13/0.78)]"
+  aria-label="Keyboard help"
+  data-help
+>
+  <Pane index="?" title="help" subtitle="esc to close" focused class="bg-bg">
+    <Definitions items={rows} />
+  </Pane>
+</dialog>

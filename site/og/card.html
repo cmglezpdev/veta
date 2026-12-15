@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- The social share card. scripts/og.sh renders it to public/og.png at 1200x630. No version: it would go stale. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+        font-weight: 100 800;
+      }
+      * { box-sizing: border-box; margin: 0; }
+      html, body { width: 1200px; height: 630px; overflow: hidden; }
+      body {
+        background: #0b1117;
+        color: #c9d4de;
+        font: 22px/34px "JetBrains Mono", monospace;
+        padding: 46px 52px;
+      }
+      .pane {
+        position: relative;
+        height: 100%;
+        border: 2px solid #22d3ee;
+        box-shadow: inset 0 0 0 4px #0b1117, inset 0 0 0 6px #0e7490;
+        padding: 40px 48px 44px;
+        display: grid;
+        grid-template-columns: 1fr auto;
+      }
+      .title {
+        position: absolute; top: -19px; left: 26px;
+        background: #0b1117; padding: 0 14px; color: #f1f5f9;
+      }
+      .title b { background: #22d3ee; color: #0b1117; padding: 0 8px; font-weight: 700; }
+      .dim { color: #6b7c8c; }
+      .foot { position: absolute; right: 26px; bottom: -19px; background: #0b1117; padding: 0 14px; color: #6b7c8c; }
+      h1 {
+        font-size: 150px; line-height: 140px; font-weight: 300; letter-spacing: -0.02em; color: #f1f5f9;
+        text-shadow: 0 0 8px rgb(103 232 249 / 0.9), 0 0 30px rgb(34 211 238 / 0.55), 0 0 64px rgb(34 211 238 / 0.25);
+      }
+      .lead { color: #67e8f9; margin: 14px 0 26px; font-size: 26px; line-height: 36px; max-width: 34ch; }
+      .term {
+        grid-column: 1 / -1;
+        border: 1px solid #263441; background: #070c11; padding: 16px 24px; white-space: pre; font-size: 21px; line-height: 32px;
+      }
+      .ok { color: #4ade80; }
+      .w { color: #f1f5f9; }
+      .vein { color: #22d3ee; text-shadow: 0 0 10px rgb(34 211 238 / 0.7); font-size: 24px; line-height: 26px; white-space: pre; align-self: center; margin-right: 10px; }
+      .vein .a { color: #164e63; text-shadow: none; }
+      .vein .b { color: #0e7490; text-shadow: none; }
+      .vein .c { color: #67e8f9; }
+    </style>
+  </head>
+  <body>
+    <div class="pane">
+      <span class="title"><b>1</b> veta <span class="dim">─ about</span></span>
+      <div>
+        <h1>veta</h1>
+        <p class="lead">YouTube videos to clean, chaptered Markdown transcripts.</p>
+      </div>
+      <pre class="vein"><span class="a">          ░░</span><span class="b">▒</span>◆
+<span class="a">        ░░</span><span class="b">▒▓</span><span class="c">◆</span>◇
+<span class="a">       ░</span><span class="b">▒▓</span>◆<span class="c">◆</span><span class="b">▒</span>
+<span class="a">     ░░</span><span class="b">▒</span>◇<span class="c">◆◆</span><span class="b">▓</span><span class="a">░</span>
+<span class="a">    ░</span><span class="b">▒▓</span><span class="c">◆</span>◆<span class="b">▓▒</span>
+<span class="a">  ░░</span><span class="b">▒</span>◆<span class="c">◆</span>◇<span class="b">▒</span><span class="a">░</span>
+<span class="a"> ░</span><span class="b">▒▓</span><span class="c">◆</span>◆<span class="b">▓</span><span class="a">░</span>
+<span class="b">▒</span>◇<span class="c">◆</span><span class="b">▓▒</span>
+<span class="b">◆</span><span class="a">▒░</span></pre>
+      <div class="term"><span class="ok">$</span> <span class="w">veta "https://www.youtube.com/watch?v=Zdus-d4ehN0"</span>
+<span class="ok">✓</span> Fetching metadata
+<span class="ok">✓</span> Downloading captions <span class="dim">(en, manual)</span>
+<span class="ok">✓</span> Building transcript
+<span class="ok">✓</span> Generating notes prompt</div>
+      <span class="foot">npm i -g @cmglezpdev/veta</span>
+    </div>
+  </body>
+</html>

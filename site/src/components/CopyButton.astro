@@ -1,0 +1,24 @@
+---
+interface Props {
+  /** What lands on the clipboard. */
+  text: string;
+  /** Show the `[c]` shortcut on wide screens, and give the `c` key this button's feedback. */
+  shortcut?: boolean;
+}
+
+const { text, shortcut = false } = Astro.props;
+---
+
+<button
+  type="button"
+  class="self-stretch border-l border-line2 px-[1.5ch] py-2 whitespace-nowrap text-cyan hover:bg-cyan hover:text-bg data-[state=failed]:text-red data-[state=ok]:text-green data-[state=ok]:hover:bg-green data-[state=ok]:hover:text-bg"
+  data-copy={text}
+  data-copy-shortcut={shortcut ? "" : undefined}
+  aria-label={`Copy: ${text}`}
+>
+  {shortcut && <span class="max-md:hidden">[c] </span>}copy
+</button>
+
+<script>
+  import "../scripts/copy";
+</script>
