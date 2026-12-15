@@ -1,5 +1,5 @@
 import type { Dirent } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { VetaError } from "../../domain/errors/veta-error.ts";
 import { asString, isRecord } from "../../domain/json.ts";
@@ -59,6 +59,30 @@ interface StoredIndex {
 /** Whether a thrown filesystem error means "there was nothing there". */
 function isMissing(error: unknown): boolean {
   return isRecord(error) && (error.code === "ENOENT" || error.code === "ENOTDIR");
+}
+
+/**
+ * Refuse a symlink at `root` or at any existing path component between it and
+ * `target`. `resolveWithin` is lexical only, so a link planted inside the data
+ * directory would otherwise carry `mkdir` and `writeFile` outside it.
+ */
+async function refuseSymlinks(root: string, target: string): Promise<void> {
+  const parts = path.relative(root, target).split(path.sep).filter((part) => part !== "");
+  let current = root;
+
+  for (let i = 0; i <= parts.length; i += 1) {
+    if (i > 0) current = path.join(current, parts[i - 1]!);
+    let isLink: boolean;
+    try {
+      isLink = (await lstat(current)).isSymbolicLink();
+    } catch (error) {
+      if (isMissing(error)) return;
+      throw error;
+    }
+    if (isLink) {
+      throw new VetaError("PATH_ESCAPE", `Refusing to write through the symbolic link ${current}.`);
+    }
+  }
 }
 
 /**
@@ -129,6 +153,7 @@ export class FsStore implements StorePort {
 
   async saveRun(record: RunRecord): Promise<void> {
     const dir = this.#packageDir(record.dirName);
+    await refuseSymlinks(dir, dir);
     await mkdir(dir, { recursive: true });
 
     // State first, always. The index can be rebuilt from state files; a state
@@ -152,6 +177,7 @@ export class FsStore implements StorePort {
    */
   async savePlaylist(record: PlaylistRecord): Promise<void> {
     const dir = this.#packageDir(record.dirName);
+    await refuseSymlinks(dir, dir);
     await mkdir(dir, { recursive: true });
     await writeJsonAtomic(path.join(dir, STATE_FILE), record);
   }
@@ -185,6 +211,7 @@ export class FsStore implements StorePort {
 
   async openWorkDir(dirName: string): Promise<WorkDir> {
     const dir = this.#packageDir(dirName);
+    await refuseSymlinks(dir, dir);
     await mkdir(dir, { recursive: true });
     return asWorkDir(dir);
   }
@@ -212,6 +239,7 @@ export class FsStore implements StorePort {
     data: string | Uint8Array,
   ): Promise<RawArtifact> {
     const target = resolveWithin(dir, relPath);
+    await refuseSymlinks(dir, target);
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, data);
 
@@ -239,6 +267,7 @@ export class FsStore implements StorePort {
   ): Promise<void> {
     const target = resolveWithin(dir, relDir);
     const staging = `${target}.partial`;
+    await refuseSymlinks(dir, path.dirname(target));
 
     // A half-written chapters/ directory is indistinguishable from a complete
     // one, so the whole set is staged beside the target and swapped in at once.

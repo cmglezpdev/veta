@@ -1,6 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { VetaError } from "../../domain/errors/veta-error.ts";
+import { selectTrack } from "../../domain/video/track-selection.ts";
 import { parseInfoJson } from "./info-json.ts";
+
+function shapeErrorOf(payload: unknown): unknown {
+  try {
+    parseInfoJson(payload);
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected parseInfoJson to throw");
+}
 
 const REFERENCE = JSON.parse(
   readFileSync(new URL("./__fixtures__/info.json", import.meta.url), "utf8"),
@@ -143,6 +154,58 @@ describe("parseInfoJson", () => {
       ]);
     });
 
+    // R-001: yt-dlp injects a chat-replay stream into `subtitles` for stream
+    // VODs. Taken as a manual track it outranks real ASR, and yt-dlp then
+    // writes `source.live_chat.json`, never the json3 the adapter renames.
+    it("drops the live_chat pseudo-subtitle so selection falls to real captions", () => {
+      const metadata = parseInfoJson({
+        id: "x",
+        title: "t",
+        language: "en",
+        subtitles: {
+          live_chat: [
+            {
+              url: "https://www.youtube.com/watch?v=x&bpctr=9999999999&has_verified=1",
+              video_id: "x",
+              ext: "json",
+              protocol: "youtube_live_chat_replay",
+            },
+          ],
+        },
+        automatic_captions: {
+          "en-orig": [{ ext: "json3", url: "https://x/y?lang=en" }],
+          es: [{ ext: "json3", url: "https://x/y?lang=en&tlang=es" }],
+        },
+      });
+
+      expect(metadata.captionTracks.map((t) => t.sourceKey)).toEqual(["en-orig", "es"]);
+      expect(selectTrack(metadata.captionTracks, metadata.originalLanguage).track.sourceKey).toBe(
+        "en-orig",
+      );
+    });
+
+    it("drops the live_chat key even if it ever advertised json3", () => {
+      const { captionTracks } = parseInfoJson({
+        id: "x",
+        title: "t",
+        subtitles: { live_chat: [{ ext: "json3", url: "https://x/y" }] },
+      });
+      expect(captionTracks).toEqual([]);
+    });
+
+    it("drops any entry that cannot be fetched as json3", () => {
+      const { captionTracks } = parseInfoJson({
+        id: "x",
+        title: "t",
+        subtitles: {
+          en: [{ ext: "vtt", url: "https://x/y" }, { ext: "json3", url: "https://x/y" }],
+          rechat: [{ ext: "json", url: "https://x/y" }],
+          empty: [],
+        },
+      });
+      expect(captionTracks.map((t) => t.sourceKey)).toEqual(["en"]);
+    });
+
     it("reports no spoken language rather than inventing one", () => {
       expect(parseInfoJson({ id: "x", title: "t" }).originalLanguage).toBeNull();
     });
@@ -206,15 +269,24 @@ describe("parseInfoJson", () => {
 
   // NFR-8: a payload whose shape moved upstream must fail at the boundary,
   // not as a TypeError three layers down.
-  it("fails at the boundary when the payload lost its identity fields", () => {
-    expect(() => parseInfoJson({ title: "t" })).toThrow(/missing id or title/);
-    expect(() => parseInfoJson({ id: "x" })).toThrow(/missing id or title/);
-    expect(() => parseInfoJson({ id: "", title: "t" })).toThrow(/missing id or title/);
-  });
+  it.each([{ title: "t" }, { id: "x" }, { id: "", title: "t" }])(
+    "fails at the boundary when the payload lost its identity fields: %j",
+    (payload) => {
+      const error = shapeErrorOf(payload);
+      expect(error).toBeInstanceOf(VetaError);
+      expect(error).toMatchObject({
+        code: "PAYLOAD_SHAPE_CHANGED",
+        message: expect.stringMatching(/missing id or title/),
+      });
+    },
+  );
 
-  it("rejects a payload that is not an object", () => {
-    expect(() => parseInfoJson(null)).toThrow(/not an object/);
-    expect(() => parseInfoJson([])).toThrow(/not an object/);
-    expect(() => parseInfoJson("string")).toThrow(/not an object/);
+  it.each([null, [], "string"])("rejects a payload that is not an object: %j", (payload) => {
+    const error = shapeErrorOf(payload);
+    expect(error).toBeInstanceOf(VetaError);
+    expect(error).toMatchObject({
+      code: "PAYLOAD_SHAPE_CHANGED",
+      message: expect.stringMatching(/not an object/),
+    });
   });
 });

@@ -32,12 +32,15 @@ export type MemberSelection = {
   readonly limit: number | null;
 };
 
-/** The flags as yargs hands them over: unvalidated, each possibly absent. */
+/**
+ * The flags as yargs hands them over: unvalidated, each possibly absent, and
+ * an array when the flag was repeated.
+ */
 export type RawSelectionFlags = {
-  readonly limit?: number | undefined;
-  readonly skip?: number | undefined;
-  readonly only?: string | undefined;
-  readonly skipOnly?: string | undefined;
+  readonly limit?: number | readonly number[] | undefined;
+  readonly skip?: number | readonly number[] | undefined;
+  readonly only?: string | readonly string[] | undefined;
+  readonly skipOnly?: string | readonly string[] | undefined;
 };
 
 /** `12` or `5-8`, with optional whitespace the split may have left around it. */
@@ -79,7 +82,16 @@ export function parsePositionSpec(flag: string, spec: string): readonly Position
   return ranges;
 }
 
-function requireCount(flag: string, value: number, floor: number): number {
+/** A repeated flag is ambiguous — which value wins? — so it is a usage error. */
+function single<T>(flag: string, value: T | readonly T[]): T {
+  if (Array.isArray(value)) {
+    throw invalid(flag, "may be given only once; put every position in one comma-separated value.");
+  }
+  return value as T;
+}
+
+function requireCount(flag: string, raw: number | readonly number[], floor: number): number {
+  const value = single(flag, raw);
   if (!Number.isInteger(value) || value < floor) {
     throw invalid(flag, `must be a whole number of at least ${floor}.`);
   }
@@ -103,8 +115,8 @@ export function parseMemberSelection(flags: RawSelectionFlags): MemberSelection 
   }
 
   return {
-    only: only === undefined ? null : parsePositionSpec("--only", only),
-    skipOnly: skipOnly === undefined ? null : parsePositionSpec("--skip-only", skipOnly),
+    only: only === undefined ? null : parsePositionSpec("--only", single("--only", only)),
+    skipOnly: skipOnly === undefined ? null : parsePositionSpec("--skip-only", single("--skip-only", skipOnly)),
     skip: skip === undefined ? 0 : requireCount("--skip", skip, 0),
     limit: limit === undefined ? null : requireCount("--limit", limit, 1),
   };

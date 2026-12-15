@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -183,6 +183,38 @@ describe("FsStore.writeArtifact / readArtifact", () => {
     const dir = await store.openWorkDir("my-video");
 
     expect(await codeOf(() => store.readArtifact(dir, "/etc/passwd"))).toBe("PATH_ESCAPE");
+  });
+});
+
+describe("FsStore symlink containment", () => {
+  async function outsideDir(): Promise<string> {
+    const outside = await mkdtemp(path.join(tmpdir(), "veta-outside-"));
+    roots.push(outside);
+    return outside;
+  }
+
+  it("refuses to open a package directory that is a symlink out of the data directory", async () => {
+    const { store, dataDir } = await tempStore();
+    const outside = await outsideDir();
+    await symlink(outside, path.join(dataDir, "my-video"));
+
+    expect(await codeOf(() => store.openWorkDir("my-video"))).toBe("PATH_ESCAPE");
+    expect(await codeOf(() => store.saveRun(record({ externalId: "abc", dirName: "my-video" })))).toBe(
+      "PATH_ESCAPE",
+    );
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it("refuses to write an artifact through a symlink planted inside the package", async () => {
+    const { store } = await tempStore();
+    const outside = await outsideDir();
+    const dir = await store.openWorkDir("my-video");
+    await symlink(outside, path.join(dir, "raw"));
+    await symlink(path.join(outside, "target.md"), path.join(dir, "transcript.md"));
+
+    expect(await codeOf(() => store.writeArtifact(dir, "raw/info.json", "{}"))).toBe("PATH_ESCAPE");
+    expect(await codeOf(() => store.writeArtifact(dir, "transcript.md", "x"))).toBe("PATH_ESCAPE");
+    expect(await readdir(outside)).toEqual([]);
   });
 });
 

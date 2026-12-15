@@ -53,6 +53,20 @@ describe("segmentParagraphs", () => {
     expect(paragraphs[0]?.endedBy).toBe("strong-pause");
   });
 
+  it("breaks at a strong pause right after a finished sentence, not at the next sentence end", () => {
+    const paragraphs = segmentParagraphs([
+      cue(0, 1_000, `${words("a", PARAGRAPH_TARGET_WORDS)}.`),
+      cue(2_500, 3_000, "The next sentence starts here"),
+      cue(3_100, 3_500, "and it ends here."),
+      cue(3_600, 4_000, words("c", 5)),
+    ]);
+    expect(paragraphs.map((p) => [p.endedBy, p.text.split(" ").length])).toEqual([
+      ["strong-pause", PARAGRAPH_TARGET_WORDS],
+      [null, 14],
+    ]);
+    expect(paragraphs[0]?.text.endsWith("a_79.")).toBe(true);
+  });
+
   it("prefers a sentence mark over a soft pause when both could fire", () => {
     const paragraphs = segmentParagraphs([
       cue(0, 1_000, `${words("a", PARAGRAPH_TARGET_WORDS)}.`),

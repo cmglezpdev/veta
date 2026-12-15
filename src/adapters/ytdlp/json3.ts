@@ -1,3 +1,4 @@
+import { VetaError } from "../../domain/errors/veta-error.ts";
 import { isRecord } from "../../domain/json.ts";
 import type { CaptionCue, CaptionDocument } from "../../domain/transcript/cue.ts";
 
@@ -6,17 +7,31 @@ import type { CaptionCue, CaptionDocument } from "../../domain/transcript/cue.ts
  * place in the codebase allowed to know them.
  */
 type Json3Segment = {
-  readonly utf8?: string;
+  readonly utf8: string;
   /** Offset from the event's start to this segment's onset. */
-  readonly tOffsetMs?: number;
+  readonly tOffsetMs: number;
 };
 
-type Json3Event = {
-  readonly tStartMs?: number;
-  /** How long the caption stays on screen. Deliberately never read — see below. */
-  readonly dDurationMs?: number;
-  readonly segs?: readonly Json3Segment[];
-};
+function shapeError(detail: string): VetaError {
+  return new VetaError("PAYLOAD_SHAPE_CHANGED", `json3 payload: ${detail}.`);
+}
+
+/** An optional timing field: absent means 0, present must be a finite number. */
+function optionalNumber(record: Record<string, unknown>, key: string): number {
+  const value = record[key];
+  if (value === undefined) return 0;
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw shapeError(`${key} is not a finite number`);
+  }
+  return value;
+}
+
+function parseSegment(value: unknown): Json3Segment {
+  if (!isRecord(value)) throw shapeError("segment is not an object");
+  const utf8 = value["utf8"];
+  if (utf8 !== undefined && typeof utf8 !== "string") throw shapeError("utf8 is not a string");
+  return { utf8: utf8 ?? "", tOffsetMs: optionalNumber(value, "tOffsetMs") };
+}
 
 /**
  * Turn a raw json3 payload into normalized cues.
@@ -28,27 +43,31 @@ type Json3Event = {
  */
 export function parseJson3(raw: unknown): CaptionDocument {
   if (!isRecord(raw) || !Array.isArray(raw["events"])) {
-    throw new Error("json3 payload has no events array");
+    throw shapeError("no events array");
   }
 
   const parsed: CaptionCue[] = [];
 
-  for (const event of raw["events"] as readonly Json3Event[]) {
-    const segments = event.segs;
-    if (!segments || segments.length === 0) continue;
+  for (const event of raw["events"] as readonly unknown[]) {
+    if (!isRecord(event)) throw shapeError("event is not an object");
+    const rawSegments = event["segs"];
+    if (rawSegments === undefined) continue;
+    if (!Array.isArray(rawSegments)) throw shapeError("segs is not an array");
+    if (rawSegments.length === 0) continue;
+    const segments = rawSegments.map(parseSegment);
 
     // Segments carry their own leading spacing, so they are concatenated
     // as-is. Joining them with a space would double every space.
-    const rawText = segments.map((segment) => segment.utf8 ?? "").join("");
+    const rawText = segments.map((segment) => segment.utf8).join("");
     const text = rawText.replace(/\s+/g, " ").trim();
     if (text === "") continue; // spacer event between captions
 
-    const startMs = event.tStartMs ?? 0;
+    const startMs = optionalNumber(event, "tStartMs");
 
     let lastWordOffsetMs = 0;
     for (const segment of segments) {
-      if ((segment.utf8 ?? "").trim() !== "") {
-        lastWordOffsetMs = segment.tOffsetMs ?? 0;
+      if (segment.utf8.trim() !== "") {
+        lastWordOffsetMs = segment.tOffsetMs;
       }
     }
 

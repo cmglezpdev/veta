@@ -7,6 +7,8 @@ import type { PlaylistSourcePort } from "../ports/playlist-source.ts";
 import type { StorePort } from "../ports/store.ts";
 
 export type ExtractPlaylistOptions = {
+  /** `--lang` equivalent, applied to every member; null runs the FR-4 automatic rule. */
+  readonly preferredLang?: string | null;
   /** `--force` equivalent: re-extract every selected member regardless of prior state. */
   readonly force?: boolean;
   /** Observer for step-by-step feedback; the CLI hangs a renderer here. */
@@ -31,6 +33,7 @@ export async function extractPlaylist(
   options: ExtractPlaylistOptions = {},
 ): Promise<RunPlaylistResult> {
   const result = await runPlaylistExtraction(input, playlistSource, source, store, {
+    preferredLang: options.preferredLang ?? null,
     force: options.force ?? false,
     onProgress: options.onProgress,
     selection: options.selection ?? null,

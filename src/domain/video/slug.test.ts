@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isValidDirName, slugify } from "./slug.ts";
+import { isValidDirName, slugify, slugifyWithId } from "./slug.ts";
 
 /**
  * Each case pins one stage of the slugify pipeline: normalization, accent folding,
@@ -113,5 +113,33 @@ describe("isValidDirName", () => {
   it("rejects dot and double-dot", () => {
     expect(isValidDirName(".")).toBe(false);
     expect(isValidDirName("..")).toBe(false);
+  });
+});
+
+describe("slugifyWithId", () => {
+  it("appends the lowercased id after the title slug", () => {
+    expect(slugifyWithId("Morning News", "bBbBbBbBbBb")).toBe("morning-news-bbbbbbbbbbb");
+  });
+
+  it("keeps two titles that agree on their first 60 characters apart", () => {
+    const part1 = "Introduction to Distributed Systems Lecture Series Fall Semester Part 1";
+    const part2 = "Introduction to Distributed Systems Lecture Series Fall Semester Part 2";
+    expect(slugify(part1, "aaaaaaaaaaa")).toBe(slugify(part2, "bbbbbbbbbbb"));
+
+    const second = slugifyWithId(part2, "bbbbbbbbbbb");
+    expect(second).not.toBe(slugify(part1, "aaaaaaaaaaa"));
+    expect(second.endsWith("-bbbbbbbbbbb")).toBe(true);
+  });
+
+  it("does not repeat the id when the title slugs to nothing", () => {
+    expect(slugifyWithId("", "abc12345678")).toBe("abc12345678");
+  });
+
+  it("always satisfies the dirName contract, even for ids that open or close with - or _", () => {
+    for (const id of ["-abc1234567", "_abc1234567", "abc123456-_"]) {
+      for (const title of ["Morning News", "", "CON"]) {
+        expect(isValidDirName(slugifyWithId(title, id))).toBe(true);
+      }
+    }
   });
 });

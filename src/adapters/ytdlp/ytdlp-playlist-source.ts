@@ -1,4 +1,5 @@
 import { VetaError } from "../../domain/errors/veta-error.ts";
+import { isRecord } from "../../domain/json.ts";
 import type {
   PlaylistIdentity,
   PlaylistMember,
@@ -54,6 +55,31 @@ function isUnavailableEntry(entry: RawEntry): boolean {
   if (entry.duration === null || entry.duration === undefined) return true;
   if (typeof entry.ie_key === "string" && entry.ie_key !== "Youtube") return true;
   return false;
+}
+
+/** Parse the `-J` listing root, failing as a shape change rather than a SyntaxError. */
+function parseListing(stdout: string): {
+  readonly root: Record<string, unknown>;
+  readonly entries: readonly unknown[];
+} {
+  let root: unknown;
+  try {
+    root = JSON.parse(stdout) as unknown;
+  } catch (error) {
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", "yt-dlp's playlist listing is not valid JSON.", {
+      cause: error,
+    });
+  }
+  if (!isRecord(root)) {
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", "yt-dlp's playlist listing is not an object.");
+  }
+
+  const entries = root["entries"];
+  if (entries === undefined || entries === null) return { root, entries: [] };
+  if (!Array.isArray(entries)) {
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", "yt-dlp's playlist entries are not an array.");
+  }
+  return { root, entries };
 }
 
 function playlistTitle(
@@ -116,16 +142,22 @@ export class YtDlpPlaylistSource implements PlaylistSourcePort {
 
     const result = await invokeYtDlp(
       binary.path,
-      ["--flat-playlist", "-J", "--no-warnings", "--socket-timeout", "30", identity.canonicalUrl],
+      [
+        "--flat-playlist",
+        "-J",
+        "--no-warnings",
+        "--socket-timeout",
+        "30",
+        "--",
+        identity.canonicalUrl,
+      ],
       { maxBuffer: LISTING_MAX_BUFFER },
     );
 
-    const root = JSON.parse(result.stdout) as {
-      readonly title?: unknown;
-      readonly playlist?: unknown;
-      readonly entries?: unknown;
-    };
-    const rawEntries = Array.isArray(root.entries) ? (root.entries as RawEntry[]) : [];
+    const { root, entries } = parseListing(result.stdout);
+    // A null entry is a member yt-dlp could not describe at all: it keeps its
+    // position and is reported unavailable.
+    const rawEntries: RawEntry[] = entries.map((entry) => (isRecord(entry) ? entry : {}));
 
     const members: PlaylistMember[] = rawEntries.map((entry, index) => ({
       position: index + 1,

@@ -38,6 +38,15 @@ async function plantPackage(dirName: string, externalId: string): Promise<string
   return dir;
 }
 
+
+/** Every buffered chunk: `read()` alone returns only the first one on Node 26. */
+function drain(stream: PassThrough): string {
+  const chunks: Buffer[] = [];
+  let chunk: Buffer | null;
+  while ((chunk = stream.read() as Buffer | null) !== null) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 async function runPurge(answer: string | null): Promise<{
   result: { confirmed: boolean; removed: number };
   written: string;
@@ -50,7 +59,7 @@ async function runPurge(answer: string | null): Promise<{
   else input.end(`${answer}\n`);
   const result = await pending;
 
-  return { result, written: output.read()?.toString("utf8") ?? "" };
+  return { result, written: drain(output) };
 }
 
 describe("purge", () => {

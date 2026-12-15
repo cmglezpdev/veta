@@ -1,5 +1,6 @@
 import type { Argv } from "yargs";
 import yargs from "yargs";
+import type { RawSelectionFlags } from "../domain/playlist/member-selection.ts";
 
 export class CommandFinished extends Error {
   readonly exitCode: number;
@@ -11,14 +12,10 @@ export class CommandFinished extends Error {
   }
 }
 
-export type ExtractArgs = {
+export type ExtractArgs = RawSelectionFlags & {
   readonly url: string;
   readonly lang?: string;
   readonly force?: boolean;
-  readonly limit?: number;
-  readonly skip?: number;
-  readonly only?: string;
-  readonly skipOnly?: string;
 };
 
 export type CliHandlers = {
@@ -121,10 +118,11 @@ export function buildCliProgram(
           url: String(args.url),
           lang: args.lang as string | undefined,
           force: args.force as boolean | undefined,
-          limit: args.limit as number | undefined,
-          skip: args.skip as number | undefined,
-          only: args.only as string | undefined,
-          skipOnly: args["skip-only"] as string | undefined,
+          // A repeated flag arrives as an array; the selection parser rejects it.
+          limit: args.limit as RawSelectionFlags["limit"],
+          skip: args.skip as RawSelectionFlags["skip"],
+          only: args.only as RawSelectionFlags["only"],
+          skipOnly: args["skip-only"] as RawSelectionFlags["skipOnly"],
         });
       },
     )

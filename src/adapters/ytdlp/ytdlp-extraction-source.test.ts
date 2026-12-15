@@ -19,6 +19,7 @@ let argsLog: string;
 let previousBinaryPath: string | undefined;
 let previousPath: string | undefined;
 let previousThumbnailFail: string | undefined;
+let previousNoOutput: string | undefined;
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
@@ -31,6 +32,7 @@ beforeEach(async () => {
   previousBinaryPath = process.env["VETA_YTDLP_PATH"];
   previousPath = process.env["PATH"];
   previousThumbnailFail = process.env["VETA_FAKE_THUMBNAIL_FAIL"];
+  previousNoOutput = process.env["VETA_FAKE_NO_OUTPUT"];
 
   const body = `#!/bin/sh
 set -eu
@@ -51,6 +53,10 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
+if [ -n "\${VETA_FAKE_NO_OUTPUT:-}" ]; then
+  printf '%s\\n' "WARNING: [youtube] 1VqKUrxR2C8: $language subtitles not available for 1VqKUrxR2C8" >&2
+  exit 0
+fi
 if [ "$write_info" -eq 1 ]; then
   cp ${shellQuote(INFO_FIXTURE)} "$output.info.json"
 fi
@@ -69,6 +75,7 @@ fi
   await chmod(binary, 0o755);
   process.env["VETA_YTDLP_PATH"] = binary;
   delete process.env["VETA_FAKE_THUMBNAIL_FAIL"];
+  delete process.env["VETA_FAKE_NO_OUTPUT"];
   resetBinaryCache();
 });
 
@@ -79,9 +86,25 @@ afterEach(async () => {
   else process.env["PATH"] = previousPath;
   if (previousThumbnailFail === undefined) delete process.env["VETA_FAKE_THUMBNAIL_FAIL"];
   else process.env["VETA_FAKE_THUMBNAIL_FAIL"] = previousThumbnailFail;
+  if (previousNoOutput === undefined) delete process.env["VETA_FAKE_NO_OUTPUT"];
+  else process.env["VETA_FAKE_NO_OUTPUT"] = previousNoOutput;
   resetBinaryCache();
   await rm(root, { force: true, recursive: true });
 });
+
+const EN_TRACK: CaptionTrack = {
+  sourceKey: "en",
+  baseLanguage: "en",
+  kind: "asr",
+  displayName: "English",
+  isOriginalMarker: false,
+  isTranslation: false,
+};
+
+/** The argv lines the fake logged, one per argument, across every invocation. */
+async function loggedArgs(): Promise<string[]> {
+  return (await readFile(argsLog, "utf8")).split("\n").filter((line) => line !== "");
+}
 
 describe("YtDlpExtractionSource", () => {
   it.each([
@@ -289,5 +312,81 @@ describe("YtDlpExtractionSource", () => {
     // A truncated download is not a document; the caller must re-fetch.
     await writeFile(path.join(workDir, "raw", "captions.en.json3"), '{"events": [', "utf8");
     await expect(source.loadCaptions(track, workDir)).resolves.toBeNull();
+  });
+
+  // R-024: yt-dlp only warns, and exits 0, when it cannot serve a language.
+  it("classifies a caption fetch that wrote no file as LANGUAGE_UNAVAILABLE", async () => {
+    const source = new YtDlpExtractionSource();
+    const workDir = asWorkDir(path.join(root, "work-captions-missing"));
+    const identity = await source.identify("1VqKUrxR2C8");
+    process.env["VETA_FAKE_NO_OUTPUT"] = "1";
+
+    await expect(source.fetchCaptions(identity, EN_TRACK, workDir)).rejects.toMatchObject({
+      name: "VetaError",
+      code: "LANGUAGE_UNAVAILABLE",
+      message: expect.stringContaining("en subtitles not available"),
+    });
+  });
+
+  it("classifies a metadata fetch that wrote no file as EXTRACTION_DRIFT", async () => {
+    const source = new YtDlpExtractionSource();
+    const workDir = asWorkDir(path.join(root, "work-metadata-missing"));
+    const identity = await source.identify("1VqKUrxR2C8");
+    process.env["VETA_FAKE_NO_OUTPUT"] = "1";
+
+    await expect(source.fetchMetadata(identity, workDir)).rejects.toMatchObject({
+      name: "VetaError",
+      code: "EXTRACTION_DRIFT",
+      message: expect.stringContaining("WARNING:"),
+    });
+  });
+
+  // R-025: no value reaches argv in a position yt-dlp could parse as an option.
+  it("puts -- before the positional URL in every invocation", async () => {
+    const source = new YtDlpExtractionSource();
+    const workDir = asWorkDir(path.join(root, "work-argv"));
+    const identity = await source.identify("1VqKUrxR2C8");
+    const { metadata } = await source.fetchMetadata(identity, workDir);
+    await source.fetchCaptions(identity, EN_TRACK, workDir);
+    await source.fetchThumbnail(metadata, workDir);
+
+    const args = await loggedArgs();
+    const urlIndexes = args.flatMap((arg, i) => (arg.startsWith("https://") ? [i] : []));
+    expect(urlIndexes).toHaveLength(3);
+    for (const i of urlIndexes) {
+      expect(args[i - 1]).toBe("--");
+      expect(args[i]).toBe("https://www.youtube.com/watch?v=1VqKUrxR2C8");
+    }
+  });
+
+  it("builds the thumbnail URL from the id, never from the payload's webpage_url", async () => {
+    const source = new YtDlpExtractionSource();
+    const workDir = asWorkDir(path.join(root, "work-thumbnail-tampered"));
+    const identity = await source.identify("1VqKUrxR2C8");
+    const { metadata } = await source.fetchMetadata(identity, workDir);
+    await writeFile(argsLog, "", "utf8");
+
+    const result = await source.fetchThumbnail(
+      { ...metadata, canonicalUrl: "--exec=touch pwned" },
+      workDir,
+    );
+
+    expect(result?.file.relPath).toBe("cover.png");
+    const args = await loggedArgs();
+    expect(args.some((arg) => arg.includes("--exec"))).toBe(false);
+    expect(args.at(-1)).toBe("https://www.youtube.com/watch?v=1VqKUrxR2C8");
+  });
+
+  it("skips the thumbnail without invoking yt-dlp when the payload id is malformed", async () => {
+    const source = new YtDlpExtractionSource();
+    const workDir = asWorkDir(path.join(root, "work-thumbnail-bad-id"));
+    const identity = await source.identify("1VqKUrxR2C8");
+    const { metadata } = await source.fetchMetadata(identity, workDir);
+    await writeFile(argsLog, "", "utf8");
+
+    await expect(
+      source.fetchThumbnail({ ...metadata, id: "--exec=touch" }, workDir),
+    ).resolves.toBeNull();
+    expect(await loggedArgs()).toEqual([]);
   });
 });

@@ -1,12 +1,13 @@
 import path from "node:path";
-import { buildNotesPrompt } from "../domain/prompt/build-prompt.ts";
+import { isVetaError } from "../domain/errors/veta-error.ts";
+import { buildNotesPrompt, promptNotesFolder } from "../domain/prompt/build-prompt.ts";
 import { createRunRecord, type RunRecord, withStep } from "../domain/run/run-record.ts";
-import { firstIncompleteStep } from "../domain/run/resume.ts";
+import { firstIncompleteStep, reopenStaleSteps } from "../domain/run/resume.ts";
 import { assignChapters } from "../domain/transcript/chapters.ts";
 import { renderTranscript } from "../domain/transcript/render.ts";
 import { segmentParagraphs } from "../domain/transcript/segment.ts";
-import type { VideoMetadata } from "../domain/video/metadata.ts";
-import { slugify } from "../domain/video/slug.ts";
+import type { CaptionTrack, VideoMetadata } from "../domain/video/metadata.ts";
+import { slugify, slugifyWithId } from "../domain/video/slug.ts";
 import { selectTrack } from "../domain/video/track-selection.ts";
 import type { ExtractionSourcePort, WorkDir } from "../ports/extraction-source.ts";
 import type { StorePort } from "../ports/store.ts";
@@ -69,10 +70,16 @@ export type RunExtractionResult = {
  * run already downloaded are loaded back instead of fetched again, so only
  * the work that never happened costs network.
  *
+ * A finished run answers from disk only while it still answers the request:
+ * a `--lang` that resolves to a different track re-fetches captions and
+ * rebuilds from there, and a notes folder that differs from the one baked
+ * into `prompt.md` regenerates just the prompt, without the network.
+ *
  * A record found for this id also settles the collision question: the same
  * video reuses its directory, while a different video whose title slugs to a
- * taken name still refuses. On resume the recorded `dirName` is kept even if
- * the title changed upstream — the directory is the run's identity.
+ * taken name gets the id appended to its own. On resume the recorded
+ * `dirName` is kept even if the title changed upstream — the directory is the
+ * run's identity.
  *
  * Track selection is not a step of its own: it belongs to `metadata_fetched`,
  * which is why nothing is saved until a track has been chosen. A record
@@ -89,26 +96,21 @@ export async function runExtraction(
   const force = options.force ?? false;
   const now = options.now ?? (() => new Date().toISOString());
   const onProgress = options.onProgress ?? (() => {});
+  const packageName = options.packageName ?? ((name: string) => name);
 
   onProgress({ kind: "phase:start", phase: "identify" });
   const identity = await source.identify(input);
   onProgress({ kind: "phase:done", phase: "identify", outcome: "fresh" });
   const previous = await store.findRun(identity.externalId);
 
-  if (previous !== null && !force && firstIncompleteStep(previous) === null) {
-    const workDir = await store.openWorkDir(previous.dirName);
-    if ((await store.readArtifact(workDir, TRANSCRIPT_FILE)) !== null) {
-      // A package written before prompt generation existed has no prompt.md
-      // (its record marks the step skipped). Answering from disk reports what
-      // is actually there instead of rebuilding a finished run.
-      const promptPath =
-        (await store.readArtifact(workDir, PROMPT_FILE)) !== null
-          ? path.join(workDir, PROMPT_FILE)
-          : null;
-      onProgress({ kind: "run:answered-from-disk", dirName: previous.dirName });
-      return { transcriptPath: path.join(workDir, TRANSCRIPT_FILE), promptPath, record: previous };
-    }
-    // Finished on paper but the transcript is gone; fall through and rebuild.
+  if (previous !== null && !force) {
+    const reused = await reuseFinishedRun(previous, source, store, {
+      preferredLang,
+      promptTarget: packageName(previous.dirName),
+      now,
+      onProgress,
+    });
+    if (reused !== null) return reused;
   }
 
   // Force disowns the previous run entirely, so announcing a resume under it
@@ -144,7 +146,15 @@ export async function runExtraction(
 
     dirName = slugify(metadata.title, identity.externalId);
     if (dirName !== interimSlug) {
-      workDir = await store.renameWorkDir(workDir, dirName);
+      try {
+        workDir = await store.renameWorkDir(workDir, dirName);
+      } catch (error) {
+        // No record claims this id, so the name is held by another video:
+        // the id appended keeps both instead of failing on every attempt.
+        if (!isVetaError(error) || error.code !== "WORK_DIR_EXISTS") throw error;
+        dirName = slugifyWithId(metadata.title, identity.externalId);
+        workDir = await store.renameWorkDir(workDir, dirName);
+      }
     }
   }
   onProgress({ kind: "phase:done", phase: "metadata", outcome: metadataLoaded ? "cached" : "fresh" });
@@ -213,15 +223,12 @@ export async function runExtraction(
   record = withStep(record, "transcript_normalized", "complete", now());
   await store.saveRun(record);
 
-  // The prompt speaks about the transcript, so it is written in the language
-  // of the track that was actually downloaded — not the video's original one.
   onProgress({ kind: "phase:start", phase: "prompt" });
-  const prompt = buildNotesPrompt(metadata, track.baseLanguage, {
+  const promptArtifact = await writePrompt(store, workDir, metadata, track, {
     transcriptPath: path.join(workDir, artifact.relPath),
-    packageName: (options.packageName ?? ((n) => n))(dirName),
+    packageName: packageName(dirName),
     thumbnailPath: thumbnail !== null ? path.join(workDir, thumbnail.file.relPath) : null,
   });
-  const promptArtifact = await store.writeArtifact(workDir, PROMPT_FILE, prompt);
   onProgress({ kind: "phase:done", phase: "prompt", outcome: "fresh" });
 
   record = withStep(record, "prompt_generated", "complete", now());
@@ -233,4 +240,103 @@ export async function runExtraction(
     promptPath: path.join(workDir, promptArtifact.relPath),
     record,
   };
+}
+
+/**
+ * The prompt speaks about the transcript, so it is written in the language
+ * of the track that was actually downloaded — not the video's original one.
+ */
+async function writePrompt(
+  store: StorePort,
+  workDir: WorkDir,
+  metadata: VideoMetadata,
+  track: CaptionTrack,
+  target: Parameters<typeof buildNotesPrompt>[2],
+) {
+  return store.writeArtifact(workDir, PROMPT_FILE, buildNotesPrompt(metadata, track.baseLanguage, target));
+}
+
+type ReuseContext = {
+  readonly preferredLang: string | null;
+  readonly promptTarget: string;
+  readonly now: () => string;
+  readonly onProgress: ProgressListener;
+};
+
+/**
+ * Answer a finished run from disk, or null to fall through to the full resume.
+ *
+ * The stored record is first reconciled with the request: steps whose output
+ * no longer matches it are reopened. Nothing reopened answers as-is; only the
+ * prompt reopened regenerates `prompt.md` from files already on disk;
+ * anything earlier — a different caption track — needs the full resume, which
+ * fetches only what is missing.
+ */
+async function reuseFinishedRun(
+  previous: RunRecord,
+  source: ExtractionSourcePort,
+  store: StorePort,
+  context: ReuseContext,
+): Promise<RunExtractionResult | null> {
+  if (firstIncompleteStep(previous) !== null) return null;
+  const workDir = await store.openWorkDir(previous.dirName);
+  // Finished on paper but the transcript is gone: rebuild.
+  if ((await store.readArtifact(workDir, TRANSCRIPT_FILE)) === null) return null;
+  const transcriptPath = path.join(workDir, TRANSCRIPT_FILE);
+
+  // Metadata costs a disk read, so it is loaded only when the request needs it.
+  let loaded: VideoMetadata | null | undefined;
+  const metadata = async (): Promise<VideoMetadata | null> => {
+    if (loaded === undefined) loaded = (await source.loadMetadata(workDir))?.metadata ?? null;
+    return loaded;
+  };
+
+  let requestedTrack: CaptionTrack | null = null;
+  if (context.preferredLang !== null) {
+    const known = await metadata();
+    if (known === null) return null;
+    ({ track: requestedTrack } = selectTrack(known.captionTracks, known.originalLanguage, context.preferredLang));
+  }
+
+  const storedPrompt = await store.readArtifact(workDir, PROMPT_FILE);
+  const record = reopenStaleSteps(
+    previous,
+    { selectedTrack: requestedTrack?.sourceKey ?? null, promptTarget: context.promptTarget },
+    storedPrompt === null ? null : promptNotesFolder(new TextDecoder().decode(storedPrompt)),
+  );
+
+  const next = firstIncompleteStep(record);
+  if (next === null) {
+    // A package written before prompt generation existed has no prompt.md
+    // (its record marks the step skipped). Answering from disk reports what
+    // is actually there instead of rebuilding a finished run.
+    context.onProgress({ kind: "run:answered-from-disk", dirName: record.dirName });
+    return {
+      transcriptPath,
+      promptPath: storedPrompt !== null ? path.join(workDir, PROMPT_FILE) : null,
+      record,
+    };
+  }
+  if (next !== "prompt_generated") return null;
+
+  const known = await metadata();
+  const track = known?.captionTracks.find((t) => t.sourceKey === record.selectedTrack);
+  if (known === null || track === undefined) return null;
+
+  context.onProgress({ kind: "run:resumed", dirName: record.dirName });
+  context.onProgress({ kind: "phase:start", phase: "prompt" });
+  // A recorded cover is still on disk, and the adapter answers with it
+  // without the network.
+  const thumbnail =
+    record.steps.thumbnail_downloaded === "complete" ? await source.fetchThumbnail(known, workDir) : null;
+  const promptArtifact = await writePrompt(store, workDir, known, track, {
+    transcriptPath,
+    packageName: context.promptTarget,
+    thumbnailPath: thumbnail !== null ? path.join(workDir, thumbnail.file.relPath) : null,
+  });
+  context.onProgress({ kind: "phase:done", phase: "prompt", outcome: "fresh" });
+
+  const finished = withStep(record, "prompt_generated", "complete", context.now());
+  await store.saveRun(finished);
+  return { transcriptPath, promptPath: path.join(workDir, promptArtifact.relPath), record: finished };
 }

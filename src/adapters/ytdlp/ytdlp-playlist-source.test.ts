@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -187,5 +187,77 @@ describe("YtDlpPlaylistSource.listMembers", () => {
 
     expect(result.members.length).toBe(260);
     expect(result.members[259]!.position).toBe(260);
+  });
+
+  // R-023: drifted listing output is a classified shape change, not a SyntaxError.
+  it.each([
+    ["non-JSON stdout", "not json"],
+    ["a null root", "null"],
+    ["a non-array entries field", '{"title":"t","entries":{}}'],
+  ])("rejects %s as PAYLOAD_SHAPE_CHANGED", async (_label, stdout) => {
+    const fixture = path.join(root, "listing.json");
+    await writeFile(fixture, stdout, "utf8");
+    process.env["VETA_FAKE_PLAYLIST_FIXTURE"] = fixture;
+    const source = new YtDlpPlaylistSource();
+    const identity = (await source.identifyPlaylist(
+      "https://www.youtube.com/playlist?list=PL123abc",
+    ))!;
+
+    await expect(source.listMembers(identity)).rejects.toMatchObject({
+      name: "VetaError",
+      code: "PAYLOAD_SHAPE_CHANGED",
+    });
+  });
+
+  it("keeps a null entry's position and reports it unavailable", async () => {
+    const fixture = path.join(root, "listing.json");
+    await writeFile(
+      fixture,
+      JSON.stringify({
+        title: "t",
+        entries: [
+          null,
+          {
+            id: "rHs0sP7b5fM",
+            title: "Real",
+            url: "https://www.youtube.com/watch?v=rHs0sP7b5fM",
+            duration: 60,
+            ie_key: "Youtube",
+          },
+        ],
+      }),
+      "utf8",
+    );
+    process.env["VETA_FAKE_PLAYLIST_FIXTURE"] = fixture;
+    const source = new YtDlpPlaylistSource();
+    const identity = (await source.identifyPlaylist(
+      "https://www.youtube.com/playlist?list=PL123abc",
+    ))!;
+
+    const result = await source.listMembers(identity);
+
+    expect(result.members.map((m) => [m.position, m.availability])).toEqual([
+      [1, "unavailable"],
+      [2, "available"],
+    ]);
+  });
+
+  it("puts -- before the playlist URL", async () => {
+    const argsLog = path.join(root, "args.log");
+    await writeFile(
+      binary,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsLog}'\nprintf '%s' '{"title":"t","entries":[]}'\n`,
+      "utf8",
+    );
+    resetBinaryCache();
+    const source = new YtDlpPlaylistSource();
+    const identity = (await source.identifyPlaylist(
+      "https://www.youtube.com/playlist?list=PL123abc",
+    ))!;
+
+    await source.listMembers(identity);
+
+    const args = (await readFile(argsLog, "utf8")).trim().split("\n");
+    expect(args.slice(-2)).toEqual(["--", "https://www.youtube.com/playlist?list=PL123abc"]);
   });
 });

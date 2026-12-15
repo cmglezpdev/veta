@@ -200,7 +200,10 @@ export function segmentParagraphs(cues: readonly ChapteredCue[]): Paragraph[] {
 
     // A pause or the cap is a fallback break. Before taking it mid-sentence,
     // carry the paragraph forward to the next sentence end if it is close.
-    if (reason === "strong-pause" || reason === "soft-pause" || reason === "cap") {
+    // A strong pause outranks the sentence rule, so it can arrive here with
+    // the current cue already ending a sentence; that cue is the break.
+    const midSentence = !SENTENCE_END.test(current.text);
+    if (midSentence && (reason === "strong-pause" || reason === "soft-pause" || reason === "cap")) {
       const target = findNextSentenceEnd(prepared, i + 1, current.chapterIndex);
       if (target !== null) {
         emit(target, reason);

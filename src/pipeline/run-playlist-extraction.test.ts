@@ -9,6 +9,7 @@ import { YtDlpExtractionSource } from "../adapters/ytdlp/ytdlp-extraction-source
 import { YtDlpPlaylistSource } from "../adapters/ytdlp/ytdlp-playlist-source.ts";
 import { parseMemberSelection, type RawSelectionFlags } from "../domain/playlist/member-selection.ts";
 import type { ProgressEvent } from "./progress.ts";
+import { runExtraction } from "./run-extraction.ts";
 import { runPlaylistExtraction, type RunPlaylistExtractionOptions } from "./run-playlist-extraction.ts";
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "../adapters/ytdlp/__fixtures__");
@@ -158,8 +159,24 @@ function capture(): { readonly events: ProgressEvent[]; onProgress: (e: Progress
   return { events, onProgress: (event) => events.push(event) };
 }
 
-function run(options: RunPlaylistExtractionOptions = {}, store: FsStore = new FsStore({ dataDir })) {
-  return runPlaylistExtraction(PLAYLIST_URL, new YtDlpPlaylistSource(), new YtDlpExtractionSource(), store, options);
+function run(
+  options: RunPlaylistExtractionOptions = {},
+  store: FsStore = new FsStore({ dataDir }),
+  source: YtDlpExtractionSource = new YtDlpExtractionSource(),
+) {
+  return runPlaylistExtraction(PLAYLIST_URL, new YtDlpPlaylistSource(), source, store, options);
+}
+
+/** A source with a bug: one member's metadata fetch throws something no adapter models. */
+class BuggySource extends YtDlpExtractionSource {
+  override async fetchMetadata(...args: Parameters<YtDlpExtractionSource["fetchMetadata"]>) {
+    if (args[0].externalId === "brokenid001") throw new TypeError("unmodeled bug");
+    return super.fetchMetadata(...args);
+  }
+}
+
+function parseOnly(only: string) {
+  return parseMemberSelection({ only });
 }
 
 describe("runPlaylistExtraction", () => {
@@ -211,9 +228,47 @@ describe("runPlaylistExtraction", () => {
     await writePlaylistFixture("Abort Playlist", ABORT_MEMBERS);
     if (abortNeedle !== null) process.env["VETA_FAKE_MEMBER_ABORT"] = abortNeedle;
 
-    const rejection = expect(run({ now: tickingClock() })).rejects;
-    await (code !== null ? rejection.toMatchObject({ code }) : rejection.toThrow());
+    const rejection = expect(run({ now: tickingClock() }, undefined, new BuggySource())).rejects;
+    await (code !== null ? rejection.toMatchObject({ code }) : rejection.toThrow("unmodeled bug"));
     expect((await readdir(dataDir).catch(() => [])).some((d) => d.startsWith("pl-"))).toBe(false);
+  });
+
+  it("applies --lang to every member", async () => {
+    // The member fixtures offer only English, so a request for French can only
+    // fail if it actually reached each member's extraction.
+    const result = await run({ now: tickingClock(), preferredLang: "fr" });
+
+    const attempted = result.outcomes.filter((o) => o.status !== "unavailable");
+    expect(attempted.map((o) => [o.status, o.errorCode])).toEqual([
+      ["failed", "LANGUAGE_UNAVAILABLE"],
+      ["failed", "LANGUAGE_UNAVAILABLE"],
+      ["failed", "LANGUAGE_UNAVAILABLE"],
+    ]);
+  });
+
+  it("re-targets a member prompt a standalone run wrote, without the network", async () => {
+    const store = new FsStore({ dataDir });
+    await runExtraction("member1id01", new YtDlpExtractionSource(), store, { now: tickingClock() });
+    await sabotageFetches();
+
+    const { events, onProgress } = capture();
+    const result = await run({ now: tickingClock("2026-02-02"), onProgress, selection: parseOnly("1") }, store);
+
+    const memberPrompt = await readFile(result.outcomes[0]!.promptPath!, "utf8");
+    expect(memberPrompt).toContain("Create a `test-playlist/01-playlist-member-one/` folder");
+    expect(events.some((e) => e.kind === "run:answered-from-disk")).toBe(false);
+  });
+
+  it("re-targets the prompt back to the plain folder on a standalone run after the playlist", async () => {
+    const store = new FsStore({ dataDir });
+    await run({ now: tickingClock(), selection: parseOnly("1") }, store);
+    await sabotageFetches();
+
+    const standalone = await runExtraction("member1id01", new YtDlpExtractionSource(), store, {
+      now: tickingClock("2026-02-02"),
+    });
+
+    expect(await readFile(standalone.promptPath!, "utf8")).toContain("Create a `playlist-member-one/` folder");
   });
 
   describe("member curation", () => {

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FsStore } from "../adapters/store/fs-store.ts";
 import { resetBinaryCache } from "../adapters/ytdlp/binary.ts";
 import { YtDlpExtractionSource } from "../adapters/ytdlp/ytdlp-extraction-source.ts";
-import { isVetaError } from "../domain/errors/veta-error.ts";
 import type { ProgressEvent } from "../pipeline/progress.ts";
 import { extract } from "./extract.ts";
 
@@ -159,20 +158,23 @@ describe("extract", () => {
     expect(second.transcriptPath).toBe(first.transcriptPath);
   });
 
-  it("still refuses when a different video resolves to the same package name", async () => {
+  it("extracts a different video that slugs to a taken name under an id-suffixed package", async () => {
     // The fixture answers every id with the same title, which is exactly the
-    // collision: no run record matches this id, so the name is genuinely taken.
+    // collision: no run record matches this id, so the plain name is taken.
     const source = new YtDlpExtractionSource();
-    await extract("1VqKUrxR2C8", source, newStore());
+    const first = await extract("1VqKUrxR2C8", source, newStore());
 
-    let code = "no-throw";
-    try {
-      await extract("2VqKUrxR2C8", source, newStore());
-    } catch (error) {
-      code = isVetaError(error) ? error.code : `not-a-veta-error: ${String(error)}`;
-    }
+    const second = await extract("2VqKUrxR2C8", source, newStore());
 
-    expect(code).toBe("WORK_DIR_EXISTS");
+    const suffixed = "building-opencode-with-dax-raad-2vqkurxr2c8";
+    expect(second.transcriptPath).toBe(path.join(dataDir, suffixed, "transcript.md"));
+    expect(await readFile(first.transcriptPath, "utf8")).toContain("Building OpenCode");
+    expect(await readdir(dataDir)).not.toContain("2vqkurxr2c8");
+    expect((await newStore().findRun("2VqKUrxR2C8"))?.dirName).toBe(suffixed);
+
+    // The recorded dirName carries the second video through every later run.
+    const again = await extract("2VqKUrxR2C8", source, newStore());
+    expect(again.transcriptPath).toBe(second.transcriptPath);
   });
 
   it("forwards progress events from the runner to the caller's listener", async () => {

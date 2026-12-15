@@ -2,6 +2,7 @@
  * Parsing of yt-dlp's `--write-info-json` payload. Along with `json3.ts`,
  * this is the only place in the codebase that knows yt-dlp's field names.
  */
+import { VetaError } from "../../domain/errors/veta-error.ts";
 import { asNumber, asString, isRecord } from "../../domain/json.ts";
 import { baseSubtag, isOriginalMarker } from "../../domain/video/lang.ts";
 import type {
@@ -68,13 +69,30 @@ function displayNameOf(formats: readonly unknown[]): string | null {
   return null;
 }
 
-/** Flatten one of yt-dlp's caption maps into tracks. */
+/** The only caption format the source adapter ever fetches (`--sub-format json3`). */
+const CAPTION_FORMAT = "json3";
+
+/** yt-dlp's chat-replay stream, injected into `subtitles` for stream VODs. */
+const LIVE_CHAT_KEY = "live_chat";
+
+function hasCaptionFormat(formats: readonly unknown[]): boolean {
+  return formats.some((format) => isRecord(format) && asString(format["ext"]) === CAPTION_FORMAT);
+}
+
+/**
+ * Flatten one of yt-dlp's caption maps into tracks.
+ *
+ * yt-dlp puts non-caption entries in these maps too (`live_chat`, whose only
+ * format is `ext: "json"`). A key that cannot be fetched as json3 is not a
+ * track: selecting it would ask yt-dlp for a file it never writes.
+ */
 function parseCaptionMap(value: unknown, kind: CaptionKind): CaptionTrack[] {
   if (!isRecord(value)) return [];
 
   const tracks: CaptionTrack[] = [];
   for (const [sourceKey, formats] of Object.entries(value)) {
-    if (!Array.isArray(formats)) continue;
+    if (sourceKey === LIVE_CHAT_KEY) continue;
+    if (!Array.isArray(formats) || !hasCaptionFormat(formats)) continue;
     tracks.push({
       sourceKey,
       baseLanguage: baseSubtag(sourceKey),
@@ -89,7 +107,7 @@ function parseCaptionMap(value: unknown, kind: CaptionKind): CaptionTrack[] {
 
 export function parseInfoJson(raw: unknown): VideoMetadata {
   if (!isRecord(raw)) {
-    throw new Error("info.json payload is not an object");
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", "info.json payload is not an object.");
   }
 
   const id = asString(raw["id"]);
@@ -97,7 +115,7 @@ export function parseInfoJson(raw: unknown): VideoMetadata {
   if (id === null || title === null) {
     // A payload missing these is a shape change upstream, not a video we can
     // partially handle.
-    throw new Error("info.json is missing id or title");
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", "info.json is missing id or title.");
   }
 
   const durationSec = asNumber(raw["duration"]) ?? 0;

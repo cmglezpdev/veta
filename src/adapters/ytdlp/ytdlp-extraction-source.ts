@@ -10,6 +10,7 @@ import type {
   WorkDir,
 } from "../../ports/extraction-source.ts";
 import { resolveYtDlpBinary } from "./binary.ts";
+import { snippet } from "./diagnose.ts";
 import { parseInfoJson } from "./info-json.ts";
 import { invokeYtDlp } from "./invoke.ts";
 import { parseJson3 } from "./json3.ts";
@@ -55,7 +56,23 @@ function rawArtifact(relPath: string, bytes: number): RawArtifact {
 }
 
 async function readJson(file: string): Promise<unknown> {
-  return JSON.parse(await readFile(file, "utf8")) as unknown;
+  const text = await readFile(file, "utf8");
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (error) {
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", `${path.basename(file)} is not valid JSON.`, {
+      cause: error,
+    });
+  }
+}
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await stat(file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class YtDlpExtractionSource implements ExtractionSourcePort {
@@ -87,7 +104,7 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     const binary = await resolveYtDlpBinary();
     const outputStem = path.join("raw", "source");
 
-    await invokeYtDlp(
+    const result = await invokeYtDlp(
       binary.path,
       [
         "--no-playlist",
@@ -98,12 +115,20 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
         "30",
         "-o",
         outputStem,
+        "--",
         identity.canonicalUrl ?? canonicalUrl(identity.externalId),
       ],
       { cwd: workDir },
     );
 
     const produced = path.join(workDir, `${outputStem}.info.json`);
+    // yt-dlp can exit 0 having written nothing; that is drift, not a missing file.
+    if (!(await exists(produced))) {
+      throw new VetaError(
+        "EXTRACTION_DRIFT",
+        `yt-dlp exited successfully but wrote no info.json: ${snippet(result.stderr || result.stdout)}`,
+      );
+    }
     const destination = path.join(rawDir, "info.json");
     await rename(produced, destination);
     const file = await stat(destination);
@@ -148,6 +173,9 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
       }
 
       if (metadata.thumbnailUrl === null) return null;
+      // The id comes from a payload, possibly one read back from disk; only a
+      // well-formed id may shape the argv.
+      if (!VIDEO_ID.test(metadata.id)) return null;
 
       const rawDir = path.join(workDir, "raw");
       await mkdir(rawDir, { recursive: true });
@@ -165,7 +193,8 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
           "30",
           "-o",
           `thumbnail:${outputStem}`,
-          metadata.canonicalUrl ?? canonicalUrl(metadata.id),
+          "--",
+          canonicalUrl(metadata.id),
         ],
         { cwd: workDir },
       );
@@ -200,7 +229,7 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     const outputStem = path.join("raw", "source");
     const writeFlag = track.kind === "manual" ? "--write-subs" : "--write-auto-subs";
 
-    await invokeYtDlp(
+    const result = await invokeYtDlp(
       binary.path,
       [
         "--no-playlist",
@@ -215,12 +244,20 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
         "30",
         "-o",
         outputStem,
+        "--",
         identity.canonicalUrl ?? canonicalUrl(identity.externalId),
       ],
       { cwd: workDir },
     );
 
     const produced = path.join(workDir, `${outputStem}.${track.sourceKey}.json3`);
+    // yt-dlp only warns, and exits 0, when it cannot serve a requested language.
+    if (!(await exists(produced))) {
+      throw new VetaError(
+        "LANGUAGE_UNAVAILABLE",
+        `yt-dlp wrote no json3 captions for "${track.sourceKey}": ${snippet(result.stderr || result.stdout)}`,
+      );
+    }
     const relPath = captionsRelPath(track);
     const destination = path.join(workDir, relPath);
     await rename(produced, destination);
