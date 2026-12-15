@@ -151,6 +151,13 @@ export function slugify(title: string, externalId: string): string {
   return forceValidDirName(slug);
 }
 
+/** {@link slugify} with the id appended after the length cut, for a slug another video holds. */
+export function slugifyWithId(title: string, externalId: string): string {
+  const slug = slugify(title, externalId);
+  const id = externalId.toLowerCase();
+  return slug === forceValidDirName(id) ? slug : forceValidDirName(`${slug}-${id}`);
+}
+
 /**
  * Whether a name satisfies the on-disk `dirName` contract (§2.2).
  *

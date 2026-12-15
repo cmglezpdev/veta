@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VideoMetadata } from "../video/metadata.ts";
-import { buildNotesPrompt, type PromptTarget } from "./build-prompt.ts";
+import { buildNotesPrompt, promptNotesFolder, type PromptTarget } from "./build-prompt.ts";
 
 const BASE: VideoMetadata = {
   id: "vid123",
@@ -163,5 +163,18 @@ describe("buildNotesPrompt", () => {
   it("is deterministic: the same input renders the identical prompt", () => {
     expect(buildNotesPrompt(BASE, "es", TARGET)).toBe(buildNotesPrompt(BASE, "es", TARGET));
     expect(buildNotesPrompt(BASE, "es", COVERED)).toBe(buildNotesPrompt(BASE, "es", COVERED));
+  });
+});
+
+describe("promptNotesFolder", () => {
+  it("reads back the notes folder a built prompt names", () => {
+    expect(promptNotesFolder(buildNotesPrompt(BASE, "en", TARGET))).toBe("building-opencode-vid123");
+    expect(
+      promptNotesFolder(buildNotesPrompt(BASE, "en", { ...COVERED, packageName: "my-list/03-building-opencode" })),
+    ).toBe("my-list/03-building-opencode");
+  });
+
+  it("returns null for text that is not a notes prompt", () => {
+    expect(promptNotesFolder("# Something else\n")).toBeNull();
   });
 });

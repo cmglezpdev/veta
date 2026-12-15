@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetBinaryCache } from "../adapters/ytdlp/binary.ts";
-import { dataDirFromEnv, run } from "./run.ts";
+import { dataDirFromEnv, formatFailure, run } from "./run.ts";
 
 const FIXTURES = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -209,6 +209,9 @@ describe("run()", () => {
     ["a non-integer --limit", ["--limit", "1.5"]],
     ["a malformed --only spec", ["--only", "5-3"]],
     ["--only combined with --skip-only", ["--only", "1", "--skip-only", "2"]],
+    ["a repeated --only", ["--only", "1", "--only", "3"]],
+    ["a repeated --skip-only", ["--skip-only", "1", "--skip-only", "3"]],
+    ["a repeated --limit", ["--limit", "1", "--limit", "2"]],
   ])("rejects %s as INPUT_UNRECOGNIZED without any extraction", async (_label, flags) => {
     await writePlaylistFixture("Test Playlist", [playlistMember("1VqKUrxR2C8", "Playlist Member")]);
 
@@ -216,6 +219,32 @@ describe("run()", () => {
       code: "INPUT_UNRECOGNIZED",
     });
     expect(await readdir(outputRoot).catch(() => [])).toEqual([]);
+  });
+
+  it("applies --lang to playlist members", async () => {
+    await writePlaylistFixture("Test Playlist", [playlistMember("1VqKUrxR2C8", "Playlist Member")]);
+
+    await expect(run(argv(PLAYLIST_URL, "--lang", "es"))).resolves.toBe(0);
+
+    const state = JSON.parse(
+      await readFile(path.join(outputRoot, "building-opencode-with-dax-raad", "state.json"), "utf8"),
+    );
+    // The automatic rule would pick en-orig; es is reachable only by request.
+    expect(state.selectedTrack).toBe("es");
+  });
+
+  it("extracts two playlist members whose titles slug to the same name", async () => {
+    // The fake answers every id with the same title.
+    await writePlaylistFixture("Test Playlist", [
+      playlistMember("1VqKUrxR2C8", "Playlist Member One"),
+      playlistMember("2WqKUrxR2C9", "Playlist Member Two"),
+    ]);
+
+    await expect(run(argv(PLAYLIST_URL))).resolves.toBe(0);
+
+    const entries = await readdir(outputRoot);
+    expect(entries).toContain("building-opencode-with-dax-raad");
+    expect(entries).toContain("building-opencode-with-dax-raad-2wqkurxr2c9");
   });
 
   it("keeps a watch URL with a list param on the single-video path", async () => {
@@ -233,5 +262,16 @@ describe("run()", () => {
 
     const entries = await readdir(outputRoot, { withFileTypes: true });
     expect(entries.some((entry) => entry.isDirectory() && entry.name.startsWith("pl-"))).toBe(false);
+  });
+});
+
+describe("formatFailure()", () => {
+  it("strips terminal control characters from the message", () => {
+    const error = new Error("yt-dlp said \u001b[2J\u001b]0;pwned\u0007boom\u009b");
+    expect(formatFailure(error)).toBe("yt-dlp said [2J]0;pwnedboom\n");
+  });
+
+  it("formats non-Error throwables too", () => {
+    expect(formatFailure("plain \u001bfailure")).toBe("plain failure\n");
   });
 });

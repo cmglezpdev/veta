@@ -8,6 +8,8 @@ describe("diagnose", () => {
     ["Unable to extract player response", "EXTRACTION_DRIFT"],
     ["Failed to extract nsig function", "EXTRACTION_DRIFT"],
     ["Sign in to confirm you're not a bot", "BOT_CHECK"],
+    // YouTube's real message uses a typographic apostrophe (U+2019).
+    ["ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot", "BOT_CHECK"],
     ["HTTP Error 429: Too Many Requests", "RATE_LIMITED"],
     ["Video unavailable", "VIDEO_UNAVAILABLE"],
     ["This is a private video", "VIDEO_UNAVAILABLE"],

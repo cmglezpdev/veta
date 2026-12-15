@@ -1,5 +1,6 @@
 import type { CaptionKind } from "../../domain/video/metadata.ts";
 import type { PhaseOutcome, ProgressListener, ProgressPhase } from "../../pipeline/progress.ts";
+import { stripControlChars } from "./terminal-text.ts";
 
 /**
  * The stream is a parameter rather than `process.stderr` so a test can hand in
@@ -148,7 +149,7 @@ export function createProgressRenderer(
       return "";
     }
     const kind = pendingTrack.captionKind === "asr" ? "auto-generated" : "manual";
-    const suffix = ` ${paint(2, `(${pendingTrack.language}, ${kind})`)}`;
+    const suffix = ` ${paint(2, `(${stripControlChars(pendingTrack.language)}, ${kind})`)}`;
     pendingTrack = null;
     return suffix;
   };
@@ -187,8 +188,10 @@ export function createProgressRenderer(
       case "video:identified": {
         const duration = formatDuration(event.durationSec);
         const tail =
-          event.uploader !== null ? ` — ${event.uploader} · ${duration}` : ` · ${duration}`;
-        writeLine(`  ${event.title}${paint(2, tail)}`);
+          event.uploader !== null
+            ? ` — ${stripControlChars(event.uploader)} · ${duration}`
+            : ` · ${duration}`;
+        writeLine(`  ${stripControlChars(event.title)}${paint(2, tail)}`);
         return;
       }
       // Nothing to draw yet — the selection reads best on the captions line.
@@ -199,31 +202,38 @@ export function createProgressRenderer(
       // The directory name is what the user acts on; bold makes it the one
       // thing the eye lands on in either line.
       case "run:resumed": {
-        writeLine(`Resuming ${paint(1, event.dirName)}`);
+        writeLine(`Resuming ${paint(1, stripControlChars(event.dirName))}`);
         return;
       }
       case "run:answered-from-disk": {
-        writeLine(`Already extracted: ${paint(1, event.dirName)}`);
+        writeLine(`Already extracted: ${paint(1, stripControlChars(event.dirName))}`);
         return;
       }
       case "playlist:identified": {
-        writeLine(`Playlist: ${event.title} — ${event.selectedCount}/${event.totalCount} member(s)`);
+        writeLine(
+          `Playlist: ${stripControlChars(event.title)} — ${event.selectedCount}/${event.totalCount} member(s)`,
+        );
         return;
       }
       case "playlist:member-start": {
-        const title = event.title ?? `position ${event.position}`;
+        const title = event.title !== null ? stripControlChars(event.title) : `position ${event.position}`;
         memberPrefix = `[${event.index}/${event.total}] ${title}: `;
         writeLine(`[${event.index}/${event.total}] ${title}`);
         return;
       }
       case "playlist:member-done": {
+        // A member that failed mid-phase never sent phase:done.
+        stopSpinner();
+        livePhase = null;
         const outcome = event.outcome === "extracted" ? "done" : event.outcome;
-        const detail = event.errorMessage !== null ? `: ${event.errorMessage}` : "";
+        const detail = event.errorMessage !== null ? `: ${stripControlChars(event.errorMessage)}` : "";
         writeLine(`${memberPrefix ?? ""}${outcome}${detail}`);
         memberPrefix = null;
         return;
       }
       case "playlist:summary": {
+        stopSpinner();
+        livePhase = null;
         writeLine(
           `Playlist finished: ${event.extracted} extracted, ${event.failed} failed, ${event.unavailable} unavailable`,
         );

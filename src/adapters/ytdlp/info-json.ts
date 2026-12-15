@@ -2,6 +2,7 @@
  * Parsing of yt-dlp's `--write-info-json` payload. Along with `json3.ts`,
  * this is the only place in the codebase that knows yt-dlp's field names.
  */
+import { VetaError } from "../../domain/errors/veta-error.ts";
 import { asNumber, asString, isRecord } from "../../domain/json.ts";
 import { baseSubtag, isOriginalMarker } from "../../domain/video/lang.ts";
 import type {
@@ -10,6 +11,7 @@ import type {
   Chapter,
   VideoMetadata,
 } from "../../domain/video/metadata.ts";
+import { CAPTION_FORMAT, LIVE_CHAT_KEY } from "./constants.ts";
 
 function parseChapters(value: unknown, durationSec: number): Chapter[] {
   if (!Array.isArray(value)) return [];
@@ -68,13 +70,18 @@ function displayNameOf(formats: readonly unknown[]): string | null {
   return null;
 }
 
-/** Flatten one of yt-dlp's caption maps into tracks. */
+function hasCaptionFormat(formats: readonly unknown[]): boolean {
+  return formats.some((format) => isRecord(format) && asString(format["ext"]) === CAPTION_FORMAT);
+}
+
+/** Flatten a caption map, skipping entries that cannot be fetched as json3 (`live_chat`). */
 function parseCaptionMap(value: unknown, kind: CaptionKind): CaptionTrack[] {
   if (!isRecord(value)) return [];
 
   const tracks: CaptionTrack[] = [];
   for (const [sourceKey, formats] of Object.entries(value)) {
-    if (!Array.isArray(formats)) continue;
+    if (sourceKey === LIVE_CHAT_KEY) continue;
+    if (!Array.isArray(formats) || !hasCaptionFormat(formats)) continue;
     tracks.push({
       sourceKey,
       baseLanguage: baseSubtag(sourceKey),
@@ -89,7 +96,7 @@ function parseCaptionMap(value: unknown, kind: CaptionKind): CaptionTrack[] {
 
 export function parseInfoJson(raw: unknown): VideoMetadata {
   if (!isRecord(raw)) {
-    throw new Error("info.json payload is not an object");
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", "info.json payload is not an object.");
   }
 
   const id = asString(raw["id"]);
@@ -97,7 +104,7 @@ export function parseInfoJson(raw: unknown): VideoMetadata {
   if (id === null || title === null) {
     // A payload missing these is a shape change upstream, not a video we can
     // partially handle.
-    throw new Error("info.json is missing id or title");
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", "info.json is missing id or title.");
   }
 
   const durationSec = asNumber(raw["duration"]) ?? 0;

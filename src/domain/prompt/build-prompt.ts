@@ -79,7 +79,7 @@ export function buildNotesPrompt(
     "",
     "## Step 2 — Write the notes",
     "",
-    `Create a \`${notesDir}/\` folder in your current working directory containing:`,
+    createFolderLine(notesDir),
     "",
     `- \`${notesDir}/README.md\` — the root file, in this order: the video title, a ` +
       "short summary of what the video covers, the complete topic breakdown as " +
@@ -138,6 +138,22 @@ export function buildNotesPrompt(
   ];
 
   return `${blocks.join("\n")}\n`;
+}
+
+const CREATE_FOLDER_SUFFIX = "/` folder in your current working directory containing:";
+
+function createFolderLine(notesDir: string): string {
+  return `Create a \`${notesDir}${CREATE_FOLDER_SUFFIX}`;
+}
+
+/** The notes folder a {@link buildNotesPrompt} prompt names, or null. */
+export function promptNotesFolder(prompt: string): string | null {
+  for (const line of prompt.split("\n")) {
+    if (line.startsWith("Create a `") && line.endsWith(CREATE_FOLDER_SUFFIX)) {
+      return line.slice("Create a `".length, -CREATE_FOLDER_SUFFIX.length);
+    }
+  }
+  return null;
 }
 
 /** The facts the assistant gets about the video, omitting whatever is unknown. */

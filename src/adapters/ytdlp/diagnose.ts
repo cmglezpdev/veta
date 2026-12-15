@@ -44,7 +44,7 @@ const SIGNATURES: readonly Signature[] = [
   },
 ];
 
-function snippet(stderr: string): string {
+export function snippet(stderr: string): string {
   const compact = stderr.replace(/\s+/g, " ").trim();
   return compact.slice(0, 240) || "(no stderr output)";
 }
@@ -55,7 +55,8 @@ export function diagnose(exitCode: number, stderr: string): VetaError {
     throw new Error("diagnose requires a non-zero exit code");
   }
 
-  const normalized = stderr.toLowerCase();
+  // YouTube's own messages use typographic apostrophes ("you’re").
+  const normalized = stderr.toLowerCase().replace(/[\u2018\u2019]/g, "'");
   const match = SIGNATURES.find((signature) => signature.matches(normalized));
   if (match !== undefined) {
     return new VetaError(match.code, match.message);

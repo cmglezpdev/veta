@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FsStore } from "../adapters/store/fs-store.ts";
 import { resetBinaryCache } from "../adapters/ytdlp/binary.ts";
 import { YtDlpExtractionSource } from "../adapters/ytdlp/ytdlp-extraction-source.ts";
-import { parseRunRecord, type RunRecord } from "../domain/run/run-record.ts";
+import { createRunRecord, parseRunRecord, type RunRecord } from "../domain/run/run-record.ts";
+import type { WorkDir } from "../ports/extraction-source.ts";
 import type { ProgressEvent } from "./progress.ts";
 import { runExtraction } from "./run-extraction.ts";
 
@@ -571,5 +572,158 @@ describe("runExtraction resume", () => {
     expect(await readFile(path.join(dataDir, PACKAGE_DIR, "transcript.md"), "utf8")).toContain(
       "Building OpenCode",
     );
+  });
+
+  it("re-extracts a finished run when --lang resolves to a track the package does not hold", async () => {
+    await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), { now: tickingClock() });
+    expect((await readState()).selectedTrack).toBe("en-orig");
+    // Only the captions may cost network: metadata has to come from disk.
+    process.env["VETA_FAKE_INFO_FAIL"] = "1";
+
+    const events: ProgressEvent[] = [];
+    await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), {
+      preferredLang: "es",
+      now: tickingClock("2026-02-02"),
+      onProgress: (event) => events.push(event),
+    });
+
+    const record = await readState();
+    expect(record.selectedTrack).toBe("es");
+    expect(record.createdAt).toBe("2026-01-01T00:00:00.000Z");
+    expect(events.map((event) => event.kind)).not.toContain("run:answered-from-disk");
+    expect(events).toContainEqual({ kind: "phase:done", phase: "metadata", outcome: "cached" });
+    expect(events).toContainEqual({ kind: "phase:done", phase: "captions", outcome: "fresh" });
+    expect(await readFile(path.join(dataDir, PACKAGE_DIR, "prompt.md"), "utf8")).toContain('Write all notes in "es"');
+  });
+
+  it("still answers from disk when --lang resolves to the recorded track", async () => {
+    await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), {
+      preferredLang: "es",
+      now: tickingClock(),
+    });
+    await sabotageFetches();
+
+    const second = await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), {
+      preferredLang: "es",
+      now: tickingClock("2026-02-02"),
+    });
+
+    expect(second.record.updatedAt.startsWith("2026-01-01")).toBe(true);
+  });
+
+  it("regenerates only the prompt when a finished run is asked for a different notes folder", async () => {
+    await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), { now: tickingClock() });
+    // A prompt rebuild needs nothing but files already on disk.
+    await sabotageFetches();
+
+    const events: ProgressEvent[] = [];
+    const result = await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), {
+      now: tickingClock("2026-02-02"),
+      packageName: (dirName) => `my-list/01-${dirName}`,
+      onProgress: (event) => events.push(event),
+    });
+
+    const prompt = await readFile(result.promptPath!, "utf8");
+    expect(prompt).toContain(`Create a \`my-list/01-${PACKAGE_DIR}/\` folder`);
+    // The cover the first run downloaded is still referenced.
+    expect(prompt).toContain(`my-list/01-${PACKAGE_DIR}/cover.png`);
+    expect(events).toEqual([
+      { kind: "phase:start", phase: "identify" },
+      { kind: "phase:done", phase: "identify", outcome: "fresh" },
+      { kind: "run:resumed", dirName: PACKAGE_DIR },
+      { kind: "phase:start", phase: "prompt" },
+      { kind: "phase:done", phase: "prompt", outcome: "fresh" },
+    ]);
+    expect((await readState()).steps.prompt_generated).toBe("complete");
+  });
+
+  it("rebuilds a deleted prompt of a finished run from disk", async () => {
+    const first = await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), {
+      now: tickingClock(),
+    });
+    const original = await readFile(first.promptPath!, "utf8");
+    await rm(first.promptPath!);
+    await sabotageFetches();
+
+    const second = await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), {
+      now: tickingClock("2026-02-02"),
+    });
+
+    expect(await readFile(second.promptPath!, "utf8")).toBe(original);
+  });
+
+  it("regenerates a prompt without its deleted cover and never calls yt-dlp", async () => {
+    await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), { now: tickingClock() });
+    await rm(path.join(dataDir, PACKAGE_DIR, "cover.png"));
+    const marker = path.join(root, "invoked");
+    await writeFile(
+      binary,
+      `#!/bin/sh\ncase "$*" in *--version*) printf '%s\\n' '2026.07.31'; exit 0 ;; esac\ntouch ${shellQuote(marker)}\nexit 1\n`,
+      "utf8",
+    );
+    resetBinaryCache();
+
+    const result = await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), {
+      now: tickingClock("2026-02-02"),
+      packageName: (dirName) => `my-list/${dirName}`,
+    });
+
+    expect(await readFile(result.promptPath!, "utf8")).not.toContain("cover.png");
+    expect(await readdir(root)).not.toContain("invoked");
+  });
+
+  it("records the prompt as pending before rewriting it, so a failed write is redone", async () => {
+    await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), { now: tickingClock() });
+
+    class FailingPromptStore extends FsStore {
+      override async writeArtifact(dir: WorkDir, relPath: string, content: string) {
+        if (relPath === "prompt.md") throw new Error("disk full");
+        return super.writeArtifact(dir, relPath, content);
+      }
+    }
+    await expect(
+      runExtraction(VIDEO_ID, new YtDlpExtractionSource(), new FailingPromptStore({ dataDir }), {
+        now: tickingClock("2026-02-02"),
+        packageName: (dirName) => `my-list/${dirName}`,
+      }),
+    ).rejects.toThrow("disk full");
+
+    expect((await readState()).steps.prompt_generated).toBe("pending");
+  });
+});
+
+describe("runExtraction provisional directory", () => {
+  async function plantPackage(externalId: string, dirName: string): Promise<void> {
+    const store = newStore();
+    await store.saveRun(
+      createRunRecord({
+        externalId,
+        dirName,
+        selectedTrack: null,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        steps: { metadata_fetched: "complete" },
+      }),
+    );
+    await store.writeArtifact(await store.openWorkDir(dirName), "transcript.md", `${externalId}\n`);
+  }
+
+  it("never downloads into, or moves, a package whose name equals the new video's id", async () => {
+    // Another video titled like this id, and another one holding this title's slug.
+    await plantPackage("ccccccccccc", VIDEO_ID.toLowerCase());
+    await plantPackage("ddddddddddd", PACKAGE_DIR);
+
+    const result = await runExtraction(VIDEO_ID, new YtDlpExtractionSource(), newStore(), {
+      now: tickingClock(),
+    });
+
+    expect(result.record.dirName).toBe(`${PACKAGE_DIR}-${VIDEO_ID.toLowerCase()}`);
+    for (const [externalId, dirName] of [
+      ["ccccccccccc", VIDEO_ID.toLowerCase()],
+      ["ddddddddddd", PACKAGE_DIR],
+    ] as const) {
+      expect((await readState(dirName)).externalId).toBe(externalId);
+      expect(await readFile(path.join(dataDir, dirName, "transcript.md"), "utf8")).toBe(`${externalId}\n`);
+      expect(await readdir(path.join(dataDir, dirName))).not.toContain("raw");
+    }
   });
 });

@@ -147,6 +147,68 @@ describe("createProgressRenderer (playlist events)", () => {
       ["[2/2] position 2\n", "[2/2] position 2: unavailable: Member is unavailable.\n"].join(""),
     );
   });
+
+  it("stops a member's stranded spinner on member-done so nothing redraws after the summary", () => {
+    const stream = captureStream();
+    const fake = fakeSpinnerTimer();
+    const renderer = createProgressRenderer(stream, { isTTY: true, useColor: false, timer: fake.timer });
+
+    renderer.onEvent(
+      event({ kind: "playlist:member-start", index: 1, total: 1, position: 1, externalId: "abc", title: "First" }),
+    );
+    renderer.onEvent(event({ kind: "phase:start", phase: "captions" }));
+    renderer.onEvent(
+      event({
+        kind: "playlist:member-done",
+        index: 1,
+        total: 1,
+        outcome: "failed",
+        dirName: null,
+        errorMessage: "boom",
+      }),
+    );
+    renderer.onEvent(event({ kind: "playlist:summary", extracted: 0, failed: 1, unavailable: 0 }));
+    const before = stream.writes.length;
+    fake.tick();
+    renderer.fail();
+
+    expect(fake.live()).toBe(false);
+    expect(stream.writes.length).toBe(before);
+    expect(stream.writes.slice(-2)).toEqual([
+      "\r\x1b[K[1/1] First: failed: boom\n",
+      "\r\x1b[KPlaylist finished: 0 extracted, 1 failed, 0 unavailable\n",
+    ]);
+    expect(stream.writes.join("")).not.toContain("✗");
+  });
+
+  it("strips terminal control characters from playlist and member titles and error messages", () => {
+    const stream = captureStream();
+    const renderer = createProgressRenderer(stream, { isTTY: false });
+
+    renderer.onEvent(
+      event({ kind: "playlist:identified", title: "Evil\u001b[2J List", totalCount: 1, selectedCount: 1 }),
+    );
+    renderer.onEvent(
+      event({ kind: "playlist:member-start", index: 1, total: 1, position: 1, externalId: "abc", title: "Bad\u001b[2J" }),
+    );
+    renderer.onEvent(
+      event({
+        kind: "playlist:member-done",
+        index: 1,
+        total: 1,
+        outcome: "failed",
+        dirName: null,
+        errorMessage: "err\u009b31m",
+      }),
+    );
+
+    const out = stream.writes.join("");
+    expect(out).not.toContain("\u001b");
+    expect(out).not.toContain("\u009b");
+    expect(out).toBe(
+      ["Playlist: Evil[2J List — 1/1 member(s)\n", "[1/1] Bad[2J\n", "[1/1] Bad[2J: failed: err31m\n"].join(""),
+    );
+  });
 });
 
 describe("createProgressRenderer (TTY)", () => {
@@ -416,6 +478,17 @@ describe("createProgressRenderer (TTY, color)", () => {
 });
 
 describe("createProgressRenderer video:identified", () => {
+  it("strips terminal control characters from the title and uploader", () => {
+    const stream = captureStream();
+    const renderer = createProgressRenderer(stream, { isTTY: true, useColor: false });
+
+    renderer.onEvent(
+      event({ kind: "video:identified", title: "Hi\u001b[2J\u0007", uploader: "Up\u001b]0;x", durationSec: 47 }),
+    );
+
+    expect(stream.writes).toEqual(["\r\x1b[K  Hi[2J — Up]0;x · 0:47\n"]);
+  });
+
   it("formats durations as M:SS below the hour and H:MM:SS above it", () => {
     const stream = captureStream();
     const renderer = createProgressRenderer(stream, { isTTY: false });

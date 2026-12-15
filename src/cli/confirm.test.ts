@@ -2,6 +2,15 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { confirmEnter, confirmYesNo } from "./confirm.ts";
 
+
+/** Every buffered chunk: `read()` alone returns only the first one on Node 26. */
+function drain(stream: PassThrough): string {
+  const chunks: Buffer[] = [];
+  let chunk: Buffer | null;
+  while ((chunk = stream.read() as Buffer | null) !== null) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 const MESSAGE = "Press Enter to continue ";
 
 describe("confirmEnter", () => {
@@ -13,7 +22,7 @@ describe("confirmEnter", () => {
     input.end("\n");
     await answer;
 
-    expect(output.read()?.toString("utf8")).toBe(MESSAGE);
+    expect(drain(output)).toBe(MESSAGE);
   });
 
   it("resolves true on a plain Enter", async () => {
@@ -55,7 +64,7 @@ describe("confirmYesNo", () => {
     input.end("\n");
     await answer;
 
-    const written = output.read()?.toString("utf8");
+    const written = drain(output);
     expect(written).toContain(QUESTION);
     expect(written).toContain("[y/N]");
   });

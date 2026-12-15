@@ -48,7 +48,9 @@ export type RunPlaylistResult = {
   readonly failedCount: number;
 };
 
-export type RunPlaylistExtractionOptions = Pick<RunExtractionOptions, "force" | "now" | "onProgress"> & {
+type MemberRunOptions = Pick<RunExtractionOptions, "preferredLang" | "force" | "now" | "onProgress">;
+
+export type RunPlaylistExtractionOptions = MemberRunOptions & {
   /** Parsed curation flags; null or absent extracts every member. */
   readonly selection?: MemberSelection | null;
 };
@@ -75,6 +77,7 @@ export async function runPlaylistExtraction(
   store: StorePort,
   options: RunPlaylistExtractionOptions = {},
 ): Promise<RunPlaylistResult> {
+  const preferredLang = options.preferredLang ?? null;
   const force = options.force ?? false;
   const now = options.now ?? (() => new Date().toISOString());
   const onProgress: ProgressListener = options.onProgress ?? (() => {});
@@ -124,7 +127,12 @@ export async function runPlaylistExtraction(
     const outcome =
       member.availability === "unavailable" || member.externalId === null
         ? unavailableOutcome(member)
-        : await extractMember(member, member.externalId, source, store, notesDir, width, { force, now, onProgress });
+        : await extractMember(member, member.externalId, source, store, notesDir, width, {
+            preferredLang,
+            force,
+            now,
+            onProgress,
+          });
 
     outcomes.push(outcome);
     onProgress({
@@ -193,7 +201,7 @@ async function extractMember(
   store: StorePort,
   notesDir: string,
   width: number,
-  runOptions: Pick<RunExtractionOptions, "force" | "now" | "onProgress">,
+  runOptions: MemberRunOptions,
 ): Promise<MemberOutcome> {
   try {
     const result = await runExtraction(member.canonicalUrl ?? watchUrl(externalId), source, store, {

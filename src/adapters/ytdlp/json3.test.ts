@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { VetaError } from "../../domain/errors/veta-error.ts";
 import { isMonotonic } from "../../domain/transcript/cue.ts";
 import { parseJson3 } from "./json3.ts";
 
@@ -8,10 +9,25 @@ function fixture(name: string): unknown {
 }
 
 describe("parseJson3", () => {
-  it("rejects a payload with no events array", () => {
-    expect(() => parseJson3({})).toThrow();
-    expect(() => parseJson3(null)).toThrow();
-    expect(() => parseJson3({ events: "nope" })).toThrow();
+  it.each([
+    ["no events array", {}],
+    ["a null payload", null],
+    ["a non-array events field", { events: "nope" }],
+    ["a null event", { events: [null] }],
+    ["a non-array segs", { events: [{ tStartMs: 0, segs: "abc" }] }],
+    ["a null segment", { events: [{ tStartMs: 0, segs: [null] }] }],
+    ["a non-string utf8", { events: [{ tStartMs: 0, segs: [{ utf8: 5 }] }] }],
+    ["a string tStartMs", { events: [{ tStartMs: "10", segs: [{ utf8: "hi" }] }] }],
+    ["a string tOffsetMs", { events: [{ tStartMs: 0, segs: [{ utf8: "hi", tOffsetMs: "5" }] }] }],
+  ])("rejects %s as PAYLOAD_SHAPE_CHANGED", (_label, payload) => {
+    let caught: unknown;
+    try {
+      parseJson3(payload);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(VetaError);
+    expect(caught).toMatchObject({ code: "PAYLOAD_SHAPE_CHANGED" });
   });
 
   // NORM-01: events whose only segment is a bare newline carry no content.

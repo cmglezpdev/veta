@@ -65,6 +65,20 @@ describe("parseMemberSelection", () => {
     });
   });
 
+  it.each([
+    ["--only", { only: ["1", "3"] }],
+    ["--skip-only", { skipOnly: ["1"] }],
+    ["--limit", { limit: [3, 4] }],
+    ["--skip", { skip: [1, 2] }],
+  ] as const)("rejects a repeated %s (an array from yargs) as INPUT_UNRECOGNIZED", (flag, flags) => {
+    expect(() => parseMemberSelection(flags)).toThrowError(
+      expect.objectContaining({
+        code: "INPUT_UNRECOGNIZED",
+        message: expect.stringContaining(`${flag} may be given only once`),
+      }),
+    );
+  });
+
   it("rejects combining --only with --skip-only", () => {
     expect(() => parseMemberSelection({ only: "1", skipOnly: "2" })).toThrowError(
       expect.objectContaining({ code: "INPUT_UNRECOGNIZED" }),

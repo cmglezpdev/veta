@@ -10,18 +10,18 @@ import type {
   WorkDir,
 } from "../../ports/extraction-source.ts";
 import { resolveYtDlpBinary } from "./binary.ts";
+import {
+  COVER_NAME,
+  INFO_REL_PATH,
+  PRODUCED_THUMBNAIL,
+  SAFE_SOURCE_KEY,
+  SOURCE_ID,
+  VIDEO_ID,
+} from "./constants.ts";
+import { snippet } from "./diagnose.ts";
 import { parseInfoJson } from "./info-json.ts";
 import { invokeYtDlp } from "./invoke.ts";
 import { parseJson3 } from "./json3.ts";
-
-const SOURCE_ID = "yt-dlp";
-const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
-const SAFE_SOURCE_KEY = /^[A-Za-z0-9_-]+$/;
-const INFO_REL_PATH = "raw/info.json";
-/** Same shape the store's reset knows: the cover keeps the source's extension. */
-const COVER_NAME = /^cover\.[a-z0-9]+$/i;
-/** What `--write-thumbnail` leaves under the `raw/source` output stem. */
-const PRODUCED_THUMBNAIL = /^source\.[a-z0-9]+$/i;
 
 function captionsRelPath(track: CaptionTrack): string {
   return `raw/captions.${track.sourceKey}.json3`;
@@ -55,7 +55,23 @@ function rawArtifact(relPath: string, bytes: number): RawArtifact {
 }
 
 async function readJson(file: string): Promise<unknown> {
-  return JSON.parse(await readFile(file, "utf8")) as unknown;
+  const text = await readFile(file, "utf8");
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (error) {
+    throw new VetaError("PAYLOAD_SHAPE_CHANGED", `${path.basename(file)} is not valid JSON.`, {
+      cause: error,
+    });
+  }
+}
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await stat(file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class YtDlpExtractionSource implements ExtractionSourcePort {
@@ -87,7 +103,7 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     const binary = await resolveYtDlpBinary();
     const outputStem = path.join("raw", "source");
 
-    await invokeYtDlp(
+    const result = await invokeYtDlp(
       binary.path,
       [
         "--no-playlist",
@@ -98,12 +114,19 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
         "30",
         "-o",
         outputStem,
+        "--",
         identity.canonicalUrl ?? canonicalUrl(identity.externalId),
       ],
       { cwd: workDir },
     );
 
     const produced = path.join(workDir, `${outputStem}.info.json`);
+    if (!(await exists(produced))) {
+      throw new VetaError(
+        "EXTRACTION_DRIFT",
+        `yt-dlp exited successfully but wrote no info.json: ${snippet(result.stderr || result.stdout)}`,
+      );
+    }
     const destination = path.join(rawDir, "info.json");
     await rename(produced, destination);
     const file = await stat(destination);
@@ -131,6 +154,18 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     }
   }
 
+  async loadThumbnail(workDir: WorkDir): Promise<{ file: RawArtifact } | null> {
+    try {
+      // The extension was the source's choice, so scan for the shape.
+      const existing = (await readdir(workDir)).find((entry) => COVER_NAME.test(entry));
+      if (existing === undefined) return null;
+      const file = await stat(path.join(workDir, existing));
+      return { file: rawArtifact(existing, file.size) };
+    } catch {
+      return null;
+    }
+  }
+
   async fetchThumbnail(
     metadata: VideoMetadata,
     workDir: WorkDir,
@@ -139,15 +174,12 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     // package, so every failure here — yt-dlp, filesystem, anything —
     // degrades to null and the run carries on.
     try {
-      // A cover already at the package root answers a resume without the
-      // network; its extension was the source's choice, so scan for the shape.
-      const existing = (await readdir(workDir)).find((entry) => COVER_NAME.test(entry));
-      if (existing !== undefined) {
-        const file = await stat(path.join(workDir, existing));
-        return { file: rawArtifact(existing, file.size) };
-      }
+      // A cover already at the package root answers a resume without the network.
+      const existing = await this.loadThumbnail(workDir);
+      if (existing !== null) return existing;
 
       if (metadata.thumbnailUrl === null) return null;
+      if (!VIDEO_ID.test(metadata.id)) return null;
 
       const rawDir = path.join(workDir, "raw");
       await mkdir(rawDir, { recursive: true });
@@ -165,7 +197,8 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
           "30",
           "-o",
           `thumbnail:${outputStem}`,
-          metadata.canonicalUrl ?? canonicalUrl(metadata.id),
+          "--",
+          canonicalUrl(metadata.id),
         ],
         { cwd: workDir },
       );
@@ -200,7 +233,7 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     const outputStem = path.join("raw", "source");
     const writeFlag = track.kind === "manual" ? "--write-subs" : "--write-auto-subs";
 
-    await invokeYtDlp(
+    const result = await invokeYtDlp(
       binary.path,
       [
         "--no-playlist",
@@ -215,12 +248,20 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
         "30",
         "-o",
         outputStem,
+        "--",
         identity.canonicalUrl ?? canonicalUrl(identity.externalId),
       ],
       { cwd: workDir },
     );
 
     const produced = path.join(workDir, `${outputStem}.${track.sourceKey}.json3`);
+    // yt-dlp only warns and exits 0 when it cannot serve a language.
+    if (!(await exists(produced))) {
+      throw new VetaError(
+        "LANGUAGE_UNAVAILABLE",
+        `yt-dlp wrote no json3 captions for "${track.sourceKey}": ${snippet(result.stderr || result.stdout)}`,
+      );
+    }
     const relPath = captionsRelPath(track);
     const destination = path.join(workDir, relPath);
     await rename(produced, destination);

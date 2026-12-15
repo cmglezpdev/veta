@@ -51,12 +51,21 @@ const ALL_COMPLETE = {
   prompt_generated: "complete",
 } as const;
 
+
+/** Every buffered chunk: `read()` alone returns only the first one on Node 26. */
+function drain(stream: PassThrough): string {
+  const chunks: Buffer[] = [];
+  let chunk: Buffer | null;
+  while ((chunk = stream.read() as Buffer | null) !== null) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 async function collectLines(): Promise<{ lines: string[]; count: number }> {
   const output = new PassThrough();
   const { count } = await list(newStore(), output);
   output.end();
 
-  const text = (output.read() as Buffer | null)?.toString("utf8") ?? "";
+  const text = drain(output);
   return { lines: text === "" ? [] : text.split("\n"), count };
 }
 

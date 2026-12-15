@@ -125,7 +125,12 @@ function streams(): { stdout: PassThrough; stderr: PassThrough; read(stream: Pas
     stderr,
     read: (stream) => {
       stream.end();
-      return (stream.read() as Buffer | null)?.toString("utf8") ?? "";
+      // One read() may return only the first buffered chunk; drain them all.
+      const chunks: Buffer[] = [];
+      for (let chunk = stream.read() as Buffer | null; chunk !== null; chunk = stream.read() as Buffer | null) {
+        chunks.push(chunk);
+      }
+      return Buffer.concat(chunks).toString("utf8");
     },
   };
 }
@@ -174,6 +179,24 @@ describe("extractPlaylist", () => {
     const stdoutLines = read(stdout).split("\n").filter((line) => line.length > 0);
     expect(stdoutLines).toHaveLength(1); // still exactly one line, printed before the throw
     expect(read(stderr)).toContain("Playlist Member Four");
+  });
+
+  it("passes --lang through to every member", async () => {
+    // The member fixtures offer only English, so French fails each member.
+    const { stdout, stderr, read } = streams();
+
+    await expect(
+      extractPlaylist(
+        PLAYLIST_URL,
+        new YtDlpPlaylistSource(),
+        new YtDlpExtractionSource(),
+        newStore(),
+        stdout,
+        stderr,
+        { preferredLang: "fr" },
+      ),
+    ).rejects.toMatchObject({ code: "PLAYLIST_PARTIAL_FAILURE", message: expect.stringContaining("2 of 2") });
+    expect(read(stderr)).toContain("Playlist Member One");
   });
 
   it("passes the member selection through: [k/n] counts the selection, positions stay original", async () => {

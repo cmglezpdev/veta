@@ -4,7 +4,7 @@ import path from "node:path";
 import { FsStore } from "../adapters/store/fs-store.ts";
 import { YtDlpExtractionSource } from "../adapters/ytdlp/ytdlp-extraction-source.ts";
 import { YtDlpPlaylistSource } from "../adapters/ytdlp/ytdlp-playlist-source.ts";
-import { VetaError, isVetaError } from "../domain/errors/veta-error.ts";
+import { VetaError } from "../domain/errors/veta-error.ts";
 import type { VetaErrorCode } from "../domain/errors/veta-error.ts";
 import { parseMemberSelection, type RawSelectionFlags } from "../domain/playlist/member-selection.ts";
 import { buildCliProgram, CommandFinished, type ExtractArgs } from "./cli-structure.ts";
@@ -16,6 +16,7 @@ import { extractPlaylist } from "./extract-playlist.ts";
 import { list } from "./list.ts";
 import { purge } from "./purge.ts";
 import { createProgressRenderer } from "./render/progress-renderer.ts";
+import { stripControlChars } from "./render/terminal-text.ts";
 import { readCurrentVersion } from "./update/current-version.ts";
 import {
   currentBinPath,
@@ -96,6 +97,7 @@ async function runExtract({ url, lang: preferredLang, force, ...curation }: Extr
     const identity = await playlistSource.identifyPlaylist(url);
     if (identity !== null) {
       const result = await extractPlaylist(url, playlistSource, source, store, process.stdout, process.stderr, {
+        preferredLang: preferredLang ?? null,
         force: force ?? false,
         onProgress: renderer.onEvent,
         selection,
@@ -311,6 +313,12 @@ async function printUpdateNotice(check: UpdateCheck | null): Promise<void> {
   }
 }
 
+/** The error line for a failed command, without terminal control characters. */
+export function formatFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return `${stripControlChars(message)}\n`;
+}
+
 /** Composition root for normal CLI execution (not completion short-circuit). */
 export function main(): void {
   const check = beginUpdateCheck();
@@ -321,13 +329,7 @@ export function main(): void {
       process.exit(code);
     },
     async (error: unknown) => {
-      if (isVetaError(error)) {
-        process.stderr.write(`${error.message}\n`);
-      } else {
-        process.stderr.write(
-          `${error instanceof Error ? error.message : String(error)}\n`,
-        );
-      }
+      process.stderr.write(formatFailure(error));
       await printUpdateNotice(check);
       process.exit(exitCodeFor(error));
     },
