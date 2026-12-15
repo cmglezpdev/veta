@@ -1,5 +1,5 @@
 import path from "node:path";
-import { isVetaError } from "../domain/errors/veta-error.ts";
+import { isVetaError, VetaError } from "../domain/errors/veta-error.ts";
 import { buildNotesPrompt, promptNotesFolder } from "../domain/prompt/build-prompt.ts";
 import { createRunRecord, type RunRecord, withStep } from "../domain/run/run-record.ts";
 import { firstIncompleteStep, reopenStaleSteps } from "../domain/run/resume.ts";
@@ -70,10 +70,9 @@ export type RunExtractionResult = {
  * run already downloaded are loaded back instead of fetched again, so only
  * the work that never happened costs network.
  *
- * A finished run answers from disk only while it still answers the request:
- * a `--lang` that resolves to a different track re-fetches captions and
- * rebuilds from there, and a notes folder that differs from the one baked
- * into `prompt.md` regenerates just the prompt, without the network.
+ * A finished run answers from disk only while it matches the request: a
+ * different `--lang` track re-fetches captions, a different notes folder
+ * regenerates just the prompt.
  *
  * A record found for this id also settles the collision question: the same
  * video reuses its directory, while a different video whose title slugs to a
@@ -139,7 +138,7 @@ export async function runExtraction(
   } else {
     // The title lives in the metadata, which yt-dlp writes *into* the package
     // directory — so the directory has to exist under a provisional name first.
-    const interimSlug = slugify("", identity.externalId);
+    const interimSlug = await unclaimedInterimSlug(store, identity.externalId);
     workDir = await store.openWorkDir(interimSlug);
 
     ({ metadata } = await source.fetchMetadata(identity, workDir));
@@ -149,8 +148,7 @@ export async function runExtraction(
       try {
         workDir = await store.renameWorkDir(workDir, dirName);
       } catch (error) {
-        // No record claims this id, so the name is held by another video:
-        // the id appended keeps both instead of failing on every attempt.
+        // No record has this id, so another video holds the name.
         if (!isVetaError(error) || error.code !== "WORK_DIR_EXISTS") throw error;
         dirName = slugifyWithId(metadata.title, identity.externalId);
         workDir = await store.renameWorkDir(workDir, dirName);
@@ -243,6 +241,22 @@ export async function runExtraction(
 }
 
 /**
+ * The provisional directory a new video downloads into before its title is
+ * known. Its usual name, the lowercased id, can equal another package's title
+ * slug; writing into that package, or renaming it away, would destroy it.
+ */
+async function unclaimedInterimSlug(store: StorePort, externalId: string): Promise<string> {
+  const claimed = new Set((await store.listStoredRecords()).map((record) => record.dirName));
+  const candidate = [slugify("", externalId), slugifyWithId("tmp", externalId)].find(
+    (name) => !claimed.has(name),
+  );
+  if (candidate === undefined) {
+    throw new VetaError("WORK_DIR_EXISTS", `No free provisional directory for ${externalId}.`);
+  }
+  return candidate;
+}
+
+/**
  * The prompt speaks about the transcript, so it is written in the language
  * of the track that was actually downloaded — not the video's original one.
  */
@@ -263,15 +277,7 @@ type ReuseContext = {
   readonly onProgress: ProgressListener;
 };
 
-/**
- * Answer a finished run from disk, or null to fall through to the full resume.
- *
- * The stored record is first reconciled with the request: steps whose output
- * no longer matches it are reopened. Nothing reopened answers as-is; only the
- * prompt reopened regenerates `prompt.md` from files already on disk;
- * anything earlier — a different caption track — needs the full resume, which
- * fetches only what is missing.
- */
+/** Answer a finished run from disk, or null to fall through to the full resume. */
 async function reuseFinishedRun(
   previous: RunRecord,
   source: ExtractionSourcePort,
@@ -284,7 +290,6 @@ async function reuseFinishedRun(
   if ((await store.readArtifact(workDir, TRANSCRIPT_FILE)) === null) return null;
   const transcriptPath = path.join(workDir, TRANSCRIPT_FILE);
 
-  // Metadata costs a disk read, so it is loaded only when the request needs it.
   let loaded: VideoMetadata | null | undefined;
   const metadata = async (): Promise<VideoMetadata | null> => {
     if (loaded === undefined) loaded = (await source.loadMetadata(workDir))?.metadata ?? null;
@@ -323,12 +328,11 @@ async function reuseFinishedRun(
   const track = known?.captionTracks.find((t) => t.sourceKey === record.selectedTrack);
   if (known === null || track === undefined) return null;
 
+  // Pending on disk first, so a prompt write that fails midway is redone next time.
+  await store.saveRun(record);
   context.onProgress({ kind: "run:resumed", dirName: record.dirName });
   context.onProgress({ kind: "phase:start", phase: "prompt" });
-  // A recorded cover is still on disk, and the adapter answers with it
-  // without the network.
-  const thumbnail =
-    record.steps.thumbnail_downloaded === "complete" ? await source.fetchThumbnail(known, workDir) : null;
+  const thumbnail = await source.loadThumbnail(workDir);
   const promptArtifact = await writePrompt(store, workDir, known, track, {
     transcriptPath,
     packageName: context.promptTarget,

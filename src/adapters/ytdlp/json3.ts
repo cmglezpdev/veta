@@ -16,7 +16,6 @@ function shapeError(detail: string): VetaError {
   return new VetaError("PAYLOAD_SHAPE_CHANGED", `json3 payload: ${detail}.`);
 }
 
-/** An optional timing field: absent means 0, present must be a finite number. */
 function optionalNumber(record: Record<string, unknown>, key: string): number {
   const value = record[key];
   if (value === undefined) return 0;

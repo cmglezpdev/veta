@@ -10,19 +10,18 @@ import type {
   WorkDir,
 } from "../../ports/extraction-source.ts";
 import { resolveYtDlpBinary } from "./binary.ts";
+import {
+  COVER_NAME,
+  INFO_REL_PATH,
+  PRODUCED_THUMBNAIL,
+  SAFE_SOURCE_KEY,
+  SOURCE_ID,
+  VIDEO_ID,
+} from "./constants.ts";
 import { snippet } from "./diagnose.ts";
 import { parseInfoJson } from "./info-json.ts";
 import { invokeYtDlp } from "./invoke.ts";
 import { parseJson3 } from "./json3.ts";
-
-const SOURCE_ID = "yt-dlp";
-const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
-const SAFE_SOURCE_KEY = /^[A-Za-z0-9_-]+$/;
-const INFO_REL_PATH = "raw/info.json";
-/** Same shape the store's reset knows: the cover keeps the source's extension. */
-const COVER_NAME = /^cover\.[a-z0-9]+$/i;
-/** What `--write-thumbnail` leaves under the `raw/source` output stem. */
-const PRODUCED_THUMBNAIL = /^source\.[a-z0-9]+$/i;
 
 function captionsRelPath(track: CaptionTrack): string {
   return `raw/captions.${track.sourceKey}.json3`;
@@ -122,7 +121,6 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     );
 
     const produced = path.join(workDir, `${outputStem}.info.json`);
-    // yt-dlp can exit 0 having written nothing; that is drift, not a missing file.
     if (!(await exists(produced))) {
       throw new VetaError(
         "EXTRACTION_DRIFT",
@@ -156,6 +154,18 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     }
   }
 
+  async loadThumbnail(workDir: WorkDir): Promise<{ file: RawArtifact } | null> {
+    try {
+      // The extension was the source's choice, so scan for the shape.
+      const existing = (await readdir(workDir)).find((entry) => COVER_NAME.test(entry));
+      if (existing === undefined) return null;
+      const file = await stat(path.join(workDir, existing));
+      return { file: rawArtifact(existing, file.size) };
+    } catch {
+      return null;
+    }
+  }
+
   async fetchThumbnail(
     metadata: VideoMetadata,
     workDir: WorkDir,
@@ -164,17 +174,11 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     // package, so every failure here — yt-dlp, filesystem, anything —
     // degrades to null and the run carries on.
     try {
-      // A cover already at the package root answers a resume without the
-      // network; its extension was the source's choice, so scan for the shape.
-      const existing = (await readdir(workDir)).find((entry) => COVER_NAME.test(entry));
-      if (existing !== undefined) {
-        const file = await stat(path.join(workDir, existing));
-        return { file: rawArtifact(existing, file.size) };
-      }
+      // A cover already at the package root answers a resume without the network.
+      const existing = await this.loadThumbnail(workDir);
+      if (existing !== null) return existing;
 
       if (metadata.thumbnailUrl === null) return null;
-      // The id comes from a payload, possibly one read back from disk; only a
-      // well-formed id may shape the argv.
       if (!VIDEO_ID.test(metadata.id)) return null;
 
       const rawDir = path.join(workDir, "raw");
@@ -251,7 +255,7 @@ export class YtDlpExtractionSource implements ExtractionSourcePort {
     );
 
     const produced = path.join(workDir, `${outputStem}.${track.sourceKey}.json3`);
-    // yt-dlp only warns, and exits 0, when it cannot serve a requested language.
+    // yt-dlp only warns and exits 0 when it cannot serve a language.
     if (!(await exists(produced))) {
       throw new VetaError(
         "LANGUAGE_UNAVAILABLE",

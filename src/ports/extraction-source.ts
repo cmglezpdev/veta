@@ -57,6 +57,8 @@ export interface ExtractionSourcePort {
   loadMetadata(
     workDir: WorkDir,
   ): Promise<{ readonly metadata: VideoMetadata; readonly raw: RawArtifact } | null>;
+  /** Same contract as {@link loadMetadata}, for the cover a `fetchThumbnail` left. */
+  loadThumbnail(workDir: WorkDir): Promise<{ readonly file: RawArtifact } | null>;
   /** Same contract as {@link loadMetadata}, for one caption track's raw file. */
   loadCaptions(
     track: CaptionTrack,

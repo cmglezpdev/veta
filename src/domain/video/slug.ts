@@ -151,13 +151,7 @@ export function slugify(title: string, externalId: string): string {
   return forceValidDirName(slug);
 }
 
-/**
- * {@link slugify} with the id appended, for when the plain slug is taken by
- * another video. The title part keeps its length cut and the id goes after
- * it, so truncation can never cut the tiebreaker away. Ids are lowercased like
- * the empty-title fallback, so two ids differing only in case would still
- * collide — negligible for YouTube's id space.
- */
+/** {@link slugify} with the id appended after the length cut, for a slug another video holds. */
 export function slugifyWithId(title: string, externalId: string): string {
   const slug = slugify(title, externalId);
   const id = externalId.toLowerCase();

@@ -189,7 +189,6 @@ describe("YtDlpPlaylistSource.listMembers", () => {
     expect(result.members[259]!.position).toBe(260);
   });
 
-  // R-023: drifted listing output is a classified shape change, not a SyntaxError.
   it.each([
     ["non-JSON stdout", "not json"],
     ["a null root", "null"],

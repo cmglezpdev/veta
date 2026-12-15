@@ -222,8 +222,7 @@ export function createProgressRenderer(
         return;
       }
       case "playlist:member-done": {
-        // A member that throws mid-phase never sends phase:done; the line
-        // below clears the spinner, so only the timer and state need dropping.
+        // A member that failed mid-phase never sent phase:done.
         stopSpinner();
         livePhase = null;
         const outcome = event.outcome === "extracted" ? "done" : event.outcome;

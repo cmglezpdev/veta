@@ -39,7 +39,10 @@ export async function writeJsonAtomic(filePath: string, value: unknown): Promise
   const partial = `${filePath}${PARTIAL_SUFFIX}`;
 
   try {
-    await writeFile(partial, text, "utf8");
+    // A stale partial is removed first, and `wx` refuses to open an existing
+    // path, so a symlink planted at the partial is never written through.
+    await rm(partial, { force: true });
+    await writeFile(partial, text, { encoding: "utf8", flag: "wx" });
     await rename(partial, filePath);
   } catch (error) {
     await rm(partial, { force: true });

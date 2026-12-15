@@ -6,28 +6,15 @@ import type {
   PlaylistSourcePort,
 } from "../../ports/playlist-source.ts";
 import { resolveYtDlpBinary } from "./binary.ts";
+import {
+  LISTING_MAX_BUFFER,
+  MIX_PREFIX,
+  PLAYLIST_ID,
+  REJECTED_LIST_IDS,
+  SOURCE_ID,
+  UNAVAILABLE_TITLE,
+} from "./constants.ts";
 import { invokeYtDlp } from "./invoke.ts";
-
-const SOURCE_ID = "yt-dlp";
-
-/**
- * Real YouTube playlist ids always start with a letter or digit. Requiring
- * that also rejects an argument-injection attempt shaped like a CLI flag
- * (`--exec`) and anything containing `/`, `.`, `;`, or whitespace — the
- * same alphabet `isValidDirName` uses for the same reason.
- */
-const PLAYLIST_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-
-/** Two ids that resolve to a playlist page but are not playlists veta supports. */
-const REJECTED_LIST_IDS = new Set(["WL", "LL"]);
-/** YouTube "mix" (auto-generated radio) ids always start with this prefix. */
-const MIX_PREFIX = "RD";
-
-/** execFile's 1 MiB default overflows well before a large playlist listing does. */
-const LISTING_MAX_BUFFER = 64 * 1024 * 1024;
-
-/** yt-dlp's literal placeholder titles for a member it could not resolve. */
-const UNAVAILABLE_TITLE = /^\[(private|deleted) video\]$/i;
 
 function canonicalPlaylistUrl(playlistId: string): string {
   return `https://www.youtube.com/playlist?list=${playlistId}`;
@@ -57,7 +44,6 @@ function isUnavailableEntry(entry: RawEntry): boolean {
   return false;
 }
 
-/** Parse the `-J` listing root, failing as a shape change rather than a SyntaxError. */
 function parseListing(stdout: string): {
   readonly root: Record<string, unknown>;
   readonly entries: readonly unknown[];
@@ -155,8 +141,7 @@ export class YtDlpPlaylistSource implements PlaylistSourcePort {
     );
 
     const { root, entries } = parseListing(result.stdout);
-    // A null entry is a member yt-dlp could not describe at all: it keeps its
-    // position and is reported unavailable.
+    // A null entry keeps its position and is reported unavailable.
     const rawEntries: RawEntry[] = entries.map((entry) => (isRecord(entry) ? entry : {}));
 
     const members: PlaylistMember[] = rawEntries.map((entry, index) => ({

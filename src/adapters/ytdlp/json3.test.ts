@@ -9,7 +9,6 @@ function fixture(name: string): unknown {
 }
 
 describe("parseJson3", () => {
-  // R-023: a drifted payload is a classified shape change, never a TypeError.
   it.each([
     ["no events array", {}],
     ["a null payload", null],

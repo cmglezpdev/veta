@@ -314,7 +314,6 @@ describe("YtDlpExtractionSource", () => {
     await expect(source.loadCaptions(track, workDir)).resolves.toBeNull();
   });
 
-  // R-024: yt-dlp only warns, and exits 0, when it cannot serve a language.
   it("classifies a caption fetch that wrote no file as LANGUAGE_UNAVAILABLE", async () => {
     const source = new YtDlpExtractionSource();
     const workDir = asWorkDir(path.join(root, "work-captions-missing"));
@@ -341,7 +340,6 @@ describe("YtDlpExtractionSource", () => {
     });
   });
 
-  // R-025: no value reaches argv in a position yt-dlp could parse as an option.
   it("puts -- before the positional URL in every invocation", async () => {
     const source = new YtDlpExtractionSource();
     const workDir = asWorkDir(path.join(root, "work-argv"));

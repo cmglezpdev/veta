@@ -146,11 +146,7 @@ function createFolderLine(notesDir: string): string {
   return `Create a \`${notesDir}${CREATE_FOLDER_SUFFIX}`;
 }
 
-/**
- * The notes folder a prompt built by {@link buildNotesPrompt} names, or null
- * when the text holds no such instruction. Lets a finished run tell whether
- * the prompt on disk still targets the folder the current run asks for.
- */
+/** The notes folder a {@link buildNotesPrompt} prompt names, or null. */
 export function promptNotesFolder(prompt: string): string | null {
   for (const line of prompt.split("\n")) {
     if (line.startsWith("Create a `") && line.endsWith(CREATE_FOLDER_SUFFIX)) {

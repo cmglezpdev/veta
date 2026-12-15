@@ -313,11 +313,7 @@ async function printUpdateNotice(check: UpdateCheck | null): Promise<void> {
   }
 }
 
-/**
- * The line `main()` prints for a failed command. Messages can carry yt-dlp's
- * stderr and video titles, so control characters are stripped before they
- * reach the terminal.
- */
+/** The error line for a failed command, without terminal control characters. */
 export function formatFailure(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return `${stripControlChars(message)}\n`;

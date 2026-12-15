@@ -11,6 +11,7 @@ import type {
   Chapter,
   VideoMetadata,
 } from "../../domain/video/metadata.ts";
+import { CAPTION_FORMAT, LIVE_CHAT_KEY } from "./constants.ts";
 
 function parseChapters(value: unknown, durationSec: number): Chapter[] {
   if (!Array.isArray(value)) return [];
@@ -69,23 +70,11 @@ function displayNameOf(formats: readonly unknown[]): string | null {
   return null;
 }
 
-/** The only caption format the source adapter ever fetches (`--sub-format json3`). */
-const CAPTION_FORMAT = "json3";
-
-/** yt-dlp's chat-replay stream, injected into `subtitles` for stream VODs. */
-const LIVE_CHAT_KEY = "live_chat";
-
 function hasCaptionFormat(formats: readonly unknown[]): boolean {
   return formats.some((format) => isRecord(format) && asString(format["ext"]) === CAPTION_FORMAT);
 }
 
-/**
- * Flatten one of yt-dlp's caption maps into tracks.
- *
- * yt-dlp puts non-caption entries in these maps too (`live_chat`, whose only
- * format is `ext: "json"`). A key that cannot be fetched as json3 is not a
- * track: selecting it would ask yt-dlp for a file it never writes.
- */
+/** Flatten a caption map, skipping entries that cannot be fetched as json3 (`live_chat`). */
 function parseCaptionMap(value: unknown, kind: CaptionKind): CaptionTrack[] {
   if (!isRecord(value)) return [];
 

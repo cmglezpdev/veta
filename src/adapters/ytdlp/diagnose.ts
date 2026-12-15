@@ -44,7 +44,6 @@ const SIGNATURES: readonly Signature[] = [
   },
 ];
 
-/** A one-line excerpt of process output, short enough for an error message. */
 export function snippet(stderr: string): string {
   const compact = stderr.replace(/\s+/g, " ").trim();
   return compact.slice(0, 240) || "(no stderr output)";

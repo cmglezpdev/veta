@@ -34,17 +34,9 @@ export type RunRequest = {
 };
 
 /**
- * The record as the current request sees it: steps whose stored output no
- * longer answers the request become pending, so {@link firstIncompleteStep}
- * says where to resume.
- *
- * A different caption track invalidates the captions and everything built
- * from them. A different notes folder invalidates only the prompt. A prompt
- * recorded as skipped with no file on disk predates prompt generation and
- * stays skipped: answering from disk must not invent one.
- *
- * @param storedPromptTarget notes folder named by the prompt on disk, or null
- *   when there is no readable prompt.
+ * Reopen the steps whose output no longer matches the request: a different
+ * track reopens from captions, a different notes folder only the prompt. A
+ * legacy run with a skipped prompt and no file stays as it is.
  */
 export function reopenStaleSteps(
   record: RunRecord,

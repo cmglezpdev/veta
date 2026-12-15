@@ -61,11 +61,7 @@ function isMissing(error: unknown): boolean {
   return isRecord(error) && (error.code === "ENOENT" || error.code === "ENOTDIR");
 }
 
-/**
- * Refuse a symlink at `root` or at any existing path component between it and
- * `target`. `resolveWithin` is lexical only, so a link planted inside the data
- * directory would otherwise carry `mkdir` and `writeFile` outside it.
- */
+/** Throw if `root` or any existing path part down to `target` is a symlink. */
 async function refuseSymlinks(root: string, target: string): Promise<void> {
   const parts = path.relative(root, target).split(path.sep).filter((part) => part !== "");
   let current = root;
@@ -79,10 +75,26 @@ async function refuseSymlinks(root: string, target: string): Promise<void> {
       if (isMissing(error)) return;
       throw error;
     }
-    if (isLink) {
-      throw new VetaError("PATH_ESCAPE", `Refusing to write through the symbolic link ${current}.`);
-    }
+    if (isLink) throw symlinkRefused(current);
   }
+}
+
+/** Throw if `dir` is a symlink or holds one. A missing `dir` is fine. */
+async function refuseLinkedEntries(dir: string): Promise<void> {
+  let entries: Dirent[];
+  try {
+    if ((await lstat(dir)).isSymbolicLink()) throw symlinkRefused(dir);
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if (isMissing(error)) return;
+    throw error;
+  }
+  const link = entries.find((entry) => entry.isSymbolicLink());
+  if (link !== undefined) throw symlinkRefused(path.join(dir, link.name));
+}
+
+function symlinkRefused(target: string): VetaError {
+  return new VetaError("PATH_ESCAPE", `Refusing to write through the symbolic link ${target}.`);
 }
 
 /**
@@ -213,6 +225,10 @@ export class FsStore implements StorePort {
     const dir = this.#packageDir(dirName);
     await refuseSymlinks(dir, dir);
     await mkdir(dir, { recursive: true });
+    // Sources write into the package without going through the store, so a
+    // link anywhere they write (the root or `raw/`) is refused up front.
+    await refuseLinkedEntries(dir);
+    await refuseLinkedEntries(path.join(dir, "raw"));
     return asWorkDir(dir);
   }
 

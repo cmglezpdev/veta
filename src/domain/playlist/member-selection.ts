@@ -32,10 +32,7 @@ export type MemberSelection = {
   readonly limit: number | null;
 };
 
-/**
- * The flags as yargs hands them over: unvalidated, each possibly absent, and
- * an array when the flag was repeated.
- */
+/** The flags as yargs passes them: unvalidated, possibly absent, an array when repeated. */
 export type RawSelectionFlags = {
   readonly limit?: number | readonly number[] | undefined;
   readonly skip?: number | readonly number[] | undefined;
@@ -82,7 +79,6 @@ export function parsePositionSpec(flag: string, spec: string): readonly Position
   return ranges;
 }
 
-/** A repeated flag is ambiguous — which value wins? — so it is a usage error. */
 function single<T>(flag: string, value: T | readonly T[]): T {
   if (Array.isArray(value)) {
     throw invalid(flag, "may be given only once; put every position in one comma-separated value.");

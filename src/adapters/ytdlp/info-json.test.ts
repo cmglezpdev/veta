@@ -154,9 +154,6 @@ describe("parseInfoJson", () => {
       ]);
     });
 
-    // R-001: yt-dlp injects a chat-replay stream into `subtitles` for stream
-    // VODs. Taken as a manual track it outranks real ASR, and yt-dlp then
-    // writes `source.live_chat.json`, never the json3 the adapter renames.
     it("drops the live_chat pseudo-subtitle so selection falls to real captions", () => {
       const metadata = parseInfoJson({
         id: "x",

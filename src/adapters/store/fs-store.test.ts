@@ -216,6 +216,35 @@ describe("FsStore symlink containment", () => {
     expect(await codeOf(() => store.writeArtifact(dir, "transcript.md", "x"))).toBe("PATH_ESCAPE");
     expect(await readdir(outside)).toEqual([]);
   });
+
+  it("refuses to reopen a package whose raw/ or files are symlinks, before a source writes there", async () => {
+    const { store } = await tempStore();
+    const outside = await outsideDir();
+    const dir = await store.openWorkDir("my-video");
+    await symlink(outside, path.join(dir, "raw"));
+
+    expect(await codeOf(() => store.openWorkDir("my-video"))).toBe("PATH_ESCAPE");
+
+    await rm(path.join(dir, "raw"));
+    await mkdir(path.join(dir, "raw"));
+    await symlink(path.join(outside, "info.json"), path.join(dir, "raw", "source.info.json"));
+
+    expect(await codeOf(() => store.openWorkDir("my-video"))).toBe("PATH_ESCAPE");
+  });
+
+  it("replaces a symlinked state.json.partial instead of writing through it", async () => {
+    const { store, dataDir } = await tempStore();
+    const outside = await outsideDir();
+    const victim = path.join(outside, "victim.txt");
+    await writeFile(victim, "untouched");
+    await mkdir(path.join(dataDir, "my-video"));
+    await symlink(victim, path.join(dataDir, "my-video", "state.json.partial"));
+
+    await store.saveRun(record({ externalId: "abc", dirName: "my-video" }));
+
+    expect(await readFile(victim, "utf8")).toBe("untouched");
+    expect(await store.findRun("abc")).not.toBeNull();
+  });
 });
 
 describe("FsStore.saveRun / findRun", () => {
