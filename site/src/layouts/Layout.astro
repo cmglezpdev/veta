@@ -4,6 +4,7 @@ import "../styles/global.css";
 import { meta } from "../data/meta";
 import { site } from "../data/site";
 import { build } from "../data/build-version";
+import Analytics from "@vercel/analytics/astro";
 
 const url = new URL(Astro.url.pathname, Astro.site).href;
 const image = new URL(meta.image.path, Astro.site).href;
@@ -60,6 +61,8 @@ const jsonLd = {
     <meta name="twitter:image:alt" content={meta.image.alt} />
 
     <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+
+    <Analytics />
   </head>
   <body>
     <slot />
